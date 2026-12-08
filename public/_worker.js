@@ -55,14 +55,34 @@ async function currentUser(request, db) {
 }
 
 /* ---------------- AI ---------------- */
+const CF_MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/zai-org/glm-4.7-flash', '@cf/meta/llama-3.1-8b-instruct-fast'];
+const isQuota = (m) => /4006|neuron|allocation|daily limit|quota|exceeded/i.test(String(m));
+function pickText(out) {
+  if (typeof out === 'string') return out;
+  const c = out?.response ?? out?.result?.response ?? out?.choices?.[0]?.message?.content ?? out?.choices?.[0]?.text ?? out?.output_text
+    ?? (Array.isArray(out?.output) ? out.output.flatMap((o) => o?.content || []).map((x) => x?.text || '').join('') : undefined);
+  if (c == null) return '';
+  if (typeof c === 'string') return c;
+  if (Array.isArray(c)) return c.map((x) => (typeof x === 'string' ? x : x?.text || '')).join('');
+  return JSON.stringify(c);
+}
 async function cloudflareAI(env, messages, wantJson) {
-  if (!env.AI) throw new Error('Workers AI binding missing');
-  const model = env.CF_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-  const out = await env.AI.run(model, { messages, max_tokens: wantJson ? 3000 : 1200, temperature: wantJson ? 0.3 : 0.6 });
-  let text = out?.response ?? out?.result?.response ?? '';
-  if (typeof text !== 'string') text = JSON.stringify(text);
-  if (!text.trim()) throw new Error('Empty answer from Workers AI');
-  return text;
+  if (!env.AI) throw Object.assign(new Error('Workers AI binding "AI" is missing'), { setup: true });
+  const models = [...new Set([env.CF_MODEL, ...CF_MODELS].filter(Boolean))];
+  let last;
+  for (const model of models) {
+    try {
+      const out = await env.AI.run(model, { messages, max_tokens: wantJson ? 3000 : 1200, temperature: wantJson ? 0.3 : 0.6 });
+      const text = pickText(out).replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '');
+      if (text.trim()) return text;
+      last = new Error(model + ': empty answer');
+    } catch (e) {
+      last = new Error(model + ': ' + (e?.message || e));
+      console.log('Workers AI', last.message);
+      if (isQuota(e?.message)) { last.quota = true; break; }
+    }
+  }
+  throw last;
 }
 async function claudeAI(env, messages, images, wantJson) {
   const content = (m, i) => {
@@ -112,7 +132,9 @@ async function handleAI(request, env, user) {
       try { return json({ text: await claudeAI(env, messages, null, body.json), provider: 'claude' }); }
       catch (e2) { console.log('Claude failed:', e2.message); }
     }
-    return fail(hasClaude ? 'The AI is busy right now. Please try again in a minute.' : 'The free AI allowance for today is used up. It resets at 1:00 AM.', 503, 'rate_limited');
+    if (e1.setup) return fail('AI is not connected. Add the Workers AI binding named AI, then redeploy.', 503, 'ai_setup');
+    if (e1.quota) return fail(hasClaude ? 'The AI is busy right now. Please try again in a minute.' : 'The free AI allowance for today is used up. It resets at 1:00 AM.', 503, 'rate_limited');
+    return fail('AI error: ' + String(e1.message).slice(0, 160), 503, 'ai_error');
   }
 }
 
