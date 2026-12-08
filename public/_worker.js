@@ -67,7 +67,7 @@ function pickText(out) {
   return JSON.stringify(c);
 }
 async function cloudflareAI(env, messages, wantJson) {
-  if (!env.AI) throw Object.assign(new Error('Workers AI binding "AI" is missing'), { setup: true });
+  if (typeof env.AI?.run !== 'function') throw Object.assign(new Error('Workers AI binding "AI" is missing or the wrong type'), { setup: true });
   const models = [...new Set([env.CF_MODEL, ...CF_MODELS].filter(Boolean))];
   let last;
   for (const model of models) {
@@ -132,7 +132,7 @@ async function handleAI(request, env, user) {
       try { return json({ text: await claudeAI(env, messages, null, body.json), provider: 'claude' }); }
       catch (e2) { console.log('Claude failed:', e2.message); }
     }
-    if (e1.setup) return fail('AI is not connected. Add the Workers AI binding named AI, then redeploy.', 503, 'ai_setup');
+    if (e1.setup) return fail(env.AI ? 'AI setup problem: "AI" exists but is not a Workers AI binding. In Settings, delete the AI variable/binding and add Bindings → Workers AI named AI, then redeploy.' : 'AI is not connected. Add Bindings → Workers AI named AI, then redeploy.', 503, 'ai_setup');
     if (e1.quota) return fail(hasClaude ? 'The AI is busy right now. Please try again in a minute.' : 'The free AI allowance for today is used up. It resets at 1:00 AM.', 503, 'rate_limited');
     return fail('AI error: ' + String(e1.message).slice(0, 160), 503, 'ai_error');
   }
@@ -170,7 +170,7 @@ async function api(request, env, path) {
   if (path === 'logout' && method === 'POST') { await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.tokenHash).run(); return json({ ok: true }); }
   if (path === 'me' && method === 'GET') {
     const u = await db.prepare('SELECT n FROM ai_usage WHERE user_id = ? AND day = ?').bind(user.id, today()).first();
-    return json({ username: user.username, ai: { claude: !!env.ANTHROPIC_API_KEY, free: !!env.AI, used: u?.n || 0, limit: +(env.AI_DAILY_LIMIT || 80) } });
+    return json({ username: user.username, ai: { claude: !!env.ANTHROPIC_API_KEY, free: typeof env.AI?.run === 'function', used: u?.n || 0, limit: +(env.AI_DAILY_LIMIT || 80) } });
   }
   if (path === 'data' && method === 'GET') {
     const { results } = await db.prepare('SELECT list, id, data FROM docs WHERE user_id = ?').bind(user.id).all();
