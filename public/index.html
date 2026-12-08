@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StudyMate</title>
+<link rel="icon" href="img/logo.webp">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/plus-jakarta-sans@5/400.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/plus-jakarta-sans@5/600.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/plus-jakarta-sans@5/700.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/plus-jakarta-sans@5/800.css">
+<style>
+/* VOICE: a calm, encouraging student planner. IDEA: a well-kept school diary in your pocket.
+   PICTURE: the day itself (classes, deadlines, progress) is the hero of the dashboard.
+   COLOUR+TYPE: white ground, deep logo blue, green for done, red for deadlines; Plus Jakarta Sans.
+   LAYOUT: phone-first single column, 5 bottom tabs, floating Add button. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1424);--soft:light-dark(#f3f6fd,#141d33);--card:light-dark(#ffffff,#18223b);--ink:light-dark(#0f1b33,#eef2fb);--mute:light-dark(#5d6b85,#9aa8c4);--line:light-dark(#e3e8f3,#26324f);--blue:light-dark(#0135be,#5b8cff);--blue2:light-dark(#e8eefc,#1c2a52);--green:light-dark(#11894a,#3ccf7f);--green2:light-dark(#e6f6ec,#14301f);--red:light-dark(#d32f2f,#ff6b6b);--red2:light-dark(#fdecec,#3a1717);--amber:light-dark(#b7791f,#f0b44c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.15;margin:0;text-wrap:balance}h1{font-size:26px;font-weight:800}h2{font-size:19px;font-weight:800}h3{font-size:16px;font-weight:700}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top .in{max-width:760px;margin:auto;display:flex;align-items:center;gap:10px;padding:10px 16px}
+.top img{width:34px;height:34px;border-radius:9px}
+.top b{font-size:19px;font-weight:800;color:var(--blue);letter-spacing:-.02em}
+.sync{margin-left:auto;font-size:12px;color:var(--mute);display:flex;align-items:center;gap:6px}
+.sync i{width:8px;height:8px;border-radius:50%;background:var(--amber)}.sync.ok i{background:var(--green)}
+.gear{width:44px;height:44px;border:0;background:none;border-radius:12px;cursor:pointer;display:grid;place-items:center;color:var(--mute)}
+main{max-width:760px;margin:auto;padding:18px 16px 130px}
+.view{display:none}.view.on{display:block;animation:fade .25s ease}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}}
+.sec{margin-top:26px}.sec>header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.sec>header small{color:var(--mute);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.list{display:grid;gap:10px}
+.row{display:flex;align-items:center;gap:12px}.sb{justify-content:space-between}
+.muted{color:var(--mute)}.small{font-size:13.5px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:12px;border:0;background:var(--blue);color:#fff;font-weight:700;cursor:pointer;text-decoration:none}
+.btn.ghost{background:var(--blue2);color:var(--blue)}.btn.line{background:none;border:1.5px solid var(--line);color:var(--ink)}
+.btn.green{background:var(--green)}.btn.red{background:var(--red)}.btn.sm{min-height:36px;padding:0 12px;font-size:14px;border-radius:10px}.btn.wide{width:100%}
+.btn:disabled{opacity:.5;cursor:default}
+.link{background:none;border:0;color:var(--blue);font-weight:700;cursor:pointer;padding:8px 4px;min-height:40px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;background:var(--blue2);color:var(--blue);white-space:nowrap}
+.pill.red{background:var(--red2);color:var(--red)}.pill.green{background:var(--green2);color:var(--green)}.pill.amber{background:color-mix(in srgb,var(--amber) 16%,transparent);color:var(--amber)}.pill.grey{background:var(--soft);color:var(--mute)}
+.empty{text-align:center;padding:10px 0 4px}.empty img{width:min(220px,62%);height:auto;border-radius:18px}.empty p{color:var(--mute);margin:8px auto 14px;max-width:36ch}
+.note{font-size:13px;color:var(--mute);margin-top:8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:var(--soft);border-radius:14px;padding:4px;gap:4px;margin:14px 0 4px}
+.seg button{border:0;background:none;padding:9px 6px;border-radius:10px;font-weight:700;color:var(--mute);cursor:pointer;min-height:42px;font-size:14.5px}
+.seg button.on{background:var(--card);color:var(--blue);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.check{width:28px;height:28px;border-radius:9px;border:2px solid var(--line);background:none;cursor:pointer;display:grid;place-items:center;flex:none;color:#fff;font-weight:800}
+.check.on{background:var(--green);border-color:var(--green)}
+.x{border:0;background:none;color:var(--mute);width:36px;height:36px;border-radius:10px;cursor:pointer;font-size:20px;flex:none}
+.prog{height:8px;border-radius:8px;background:var(--soft);overflow:hidden}.prog i{display:block;height:100%;background:var(--green);border-radius:8px}
+
+.hello p{margin:4px 0 0;color:var(--mute)}
+.banner{display:flex;gap:12px;align-items:center;background:var(--blue2);border-radius:16px;padding:14px;margin-top:16px}
+.banner p{margin:0;flex:1;font-size:14.5px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:18px}
+@media(min-width:560px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.stat{background:var(--soft);border-radius:16px;padding:12px 14px;border:0;text-align:left;cursor:pointer}
+.stat b{display:block;font-size:26px;font-weight:800;line-height:1.1}.stat span{font-size:13px;color:var(--mute);font-weight:600}
+.stat.red b{color:var(--red)}.stat.green b{color:var(--green)}.stat.blue b{color:var(--blue)}
+.next{display:flex;gap:14px;align-items:center;background:var(--blue);color:#fff;border-radius:18px;padding:16px;margin-top:14px}
+.next .big{font-size:20px;font-weight:800}.next small{opacity:.85;display:block}.next .when{margin-left:auto;text-align:right;font-weight:800;white-space:nowrap}
+.strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.day{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:8px 0;text-align:center;cursor:pointer;min-height:58px;position:relative}
+.day small{display:block;font-size:11.5px;color:var(--mute);font-weight:600}.day b{font-size:18px}
+.day.on{background:var(--blue);border-color:var(--blue);color:#fff}.day.on small{color:#ffffffcc}
+.day .d{position:absolute;bottom:5px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--red)}
+.cls{display:grid;grid-template-columns:74px minmax(0,1fr);gap:12px;align-items:start}
+.cls .t{font-weight:800;font-size:15px;color:var(--blue);padding-top:2px;white-space:nowrap}
+.cls .bar{border-left:3px solid var(--c,var(--blue));padding-left:12px}
+.cls small{display:block;color:var(--mute);font-size:13px}
+.due{display:flex;align-items:center;gap:12px}
+.due .tx{flex:1}.due small{display:block;color:var(--mute);font-size:13px}
+.due.urgent{border-color:color-mix(in srgb,var(--red) 45%,var(--line));background:var(--red2)}
+.quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.quick button{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:12px 4px;cursor:pointer;display:grid;justify-items:center;gap:6px;font-size:12.5px;font-weight:700;min-height:80px}
+.quick span{width:38px;height:38px;border-radius:12px;background:var(--blue2);color:var(--blue);display:grid;place-items:center;font-size:18px}
+.cprog{display:grid;grid-template-columns:110px minmax(0,1fr) 44px;gap:10px;align-items:center;padding:7px 0;cursor:pointer;background:none;border:0;width:100%;text-align:left}
+.cprog b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cprog em{font-style:normal;font-size:13px;color:var(--mute);text-align:right}
+.plan{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.plan:last-child{border:0}.plan .tx{flex:1}
+.log{border-left:3px solid var(--c,var(--line));padding:4px 0 4px 12px}
+.log small{color:var(--mute)}.log p{margin:4px 0 0;white-space:pre-wrap}
+.onb{text-align:center}.onb img{width:min(320px,80%);border-radius:22px}
+.onb .f{max-width:380px;margin:16px auto 0;text-align:left}
+
+.ccard{display:block;cursor:pointer;text-align:left;width:100%;font:inherit;color:inherit}
+.ccard .code{font-weight:800;font-size:18px;color:var(--c,var(--blue))}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.topic{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.topic:last-child{border:0}
+.topic span{flex:1}.topic.done span{color:var(--mute);text-decoration:line-through}
+.mat h3{margin-bottom:6px}.mat ul{margin:6px 0 0;padding-left:18px}.mat li{margin:3px 0}
+.formula{font-family:ui-monospace,Menlo,monospace;background:var(--soft);padding:2px 6px;border-radius:6px;font-size:14px;overflow-wrap:anywhere}
+
+.hero{display:flex;gap:14px;align-items:center;background:var(--blue);color:#fff;border-radius:18px;padding:16px;border:0;width:100%;text-align:left;cursor:pointer}
+.hero img{width:78px;height:78px;border-radius:14px;object-fit:cover;background:#fff;flex:none}
+.hero b{font-size:18px;display:block}.hero span{opacity:.88;font-size:14px}
+.qtop{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.timer{font-weight:800;font-variant-numeric:tabular-nums;color:var(--blue)}.timer.low{color:var(--red)}
+.qbar{height:6px;border-radius:6px;background:var(--soft);margin:10px 0 14px;overflow:hidden}.qbar i{display:block;height:100%;background:var(--blue);transition:width .3s}
+.qcard{border-radius:20px;border:1px solid var(--line);background:var(--card);padding:20px;min-height:300px;display:flex;flex-direction:column;gap:14px}
+.qcard .q{font-size:19px;font-weight:700;line-height:1.35;white-space:pre-wrap}
+.opt{display:block;width:100%;text-align:left;border:1.5px solid var(--line);background:var(--card);border-radius:14px;padding:12px 14px;cursor:pointer;min-height:48px}
+.opt.good{border-color:var(--green);background:var(--green2)}.opt.bad{border-color:var(--red);background:var(--red2)}
+.ans{background:var(--soft);border-radius:14px;padding:12px 14px;white-space:pre-wrap}
+.steps{margin:6px 0 0;padding-left:20px}.steps li{margin:4px 0}
+.qnav{display:flex;gap:10px;flex-wrap:wrap;margin-top:auto}.qnav .btn{flex:1}
+.flip{cursor:pointer;text-align:center;justify-content:center;align-items:center}
+.flip .side{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.flip.back{background:var(--blue2)}
+.score{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.score div{background:var(--soft);border-radius:14px;padding:12px;text-align:center}.score b{display:block;font-size:24px;font-weight:800}.score small{color:var(--mute);font-size:12.5px}
+.weak{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.weak:last-child{border:0}
+.filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:12px}
+.filters input,.filters select{width:100%;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card)}
+.filters input{grid-column:1/-1}
+.qi summary{cursor:pointer;color:var(--blue);font-weight:700;font-size:14px;margin-top:6px}
+.qi .ans{margin-top:6px;font-size:14.5px}
+.hist{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.hist:last-child{border:0}.hist div{flex:1}
+
+.msgs{display:grid;gap:10px;padding:6px 0 12px}
+.msg{max-width:88%;padding:10px 14px;border-radius:16px;line-height:1.5;overflow-wrap:anywhere;font-size:15.5px}
+.msg.u{justify-self:end;background:var(--blue);color:#fff;border-bottom-right-radius:5px;white-space:pre-wrap}
+.msg.a{justify-self:start;background:var(--soft);border-bottom-left-radius:5px}
+.msg.tool{justify-self:start;background:var(--green2);color:var(--green);font-size:13.5px;font-weight:700}
+.composer{position:sticky;bottom:calc(72px + env(safe-area-inset-bottom));background:var(--bg);padding:10px 0 6px;display:flex;gap:8px;align-items:flex-end;border-top:1px solid var(--line)}
+.composer textarea{flex:1;min-height:46px;max-height:140px;border:1.5px solid var(--line);border-radius:14px;padding:11px 12px;background:var(--card);resize:none;font-size:16px}
+.composer .btn{min-height:46px;padding:0 14px}
+.iconbtn{width:46px;height:46px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);cursor:pointer;flex:none;font-size:18px}
+.iconbtn.on{border-color:var(--green);background:var(--green2)}
+.sugg{display:grid;gap:8px}.sugg button{text-align:left;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:11px 14px;cursor:pointer;font-weight:600}
+.tool{display:flex;gap:12px;align-items:center;text-align:left;width:100%;border:1px solid var(--line);background:var(--card);border-radius:16px;padding:14px;cursor:pointer}
+.tool .i{width:44px;height:44px;border-radius:13px;background:var(--blue2);color:var(--blue);display:grid;place-items:center;font-size:20px;flex:none}
+.tool b{display:block}.tool small{color:var(--mute)}
+.wk{display:grid;gap:12px}.wkday h3{font-size:14px;color:var(--mute);margin-bottom:6px}
+.exam{display:grid;grid-template-columns:96px minmax(0,1fr);gap:14px;align-items:center}
+.exam img{width:96px;height:96px;border-radius:16px;object-fit:cover}
+.cd{font-size:28px;font-weight:800;color:var(--red);line-height:1}
+
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs .in{max-width:760px;margin:auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.tab{border:0;background:none;padding:8px 0 10px;display:grid;justify-items:center;gap:3px;font-size:11.5px;font-weight:700;color:var(--mute);cursor:pointer;min-height:60px}
+.tab svg{width:24px;height:24px}.tab.on{color:var(--blue)}
+.fab{position:fixed;z-index:31;right:max(16px,calc(50% - 364px));bottom:calc(76px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:18px;border:0;background:var(--blue);color:#fff;font-size:32px;line-height:1;box-shadow:0 10px 24px -8px color-mix(in srgb,var(--blue) 70%,transparent);cursor:pointer}
+.fab[hidden]{display:none}
+.scrim{position:fixed;inset:0;background:rgba(5,12,30,.45);z-index:40;opacity:0;pointer-events:none;transition:opacity .25s}.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:41;max-height:90vh;overflow:auto;background:var(--bg);border-radius:22px 22px 0 0;padding:8px 18px calc(24px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .3s cubic-bezier(.2,.8,.2,1);max-width:760px;margin:auto}
+.sheet.on{transform:none}
+.sheet .grab{width:44px;height:5px;border-radius:5px;background:var(--line);margin:4px auto 12px}
+.sheet header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.f{display:grid;gap:12px}.f label{display:grid;gap:5px;font-size:14px;font-weight:600}
+.f input,.f select,.f textarea{width:100%;min-height:46px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card);font-size:16px}
+.f textarea{min-height:110px;resize:vertical}
+.f .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.menu{display:grid;gap:8px}.menu button{display:flex;align-items:center;gap:12px;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:12px 14px;cursor:pointer;min-height:56px}
+.menu b{display:block}.menu small{color:var(--mute)}
+.menu .i{width:38px;height:38px;border-radius:11px;background:var(--blue2);color:var(--blue);display:grid;place-items:center;font-weight:800;flex:none}
+.toast{position:fixed;left:50%;bottom:150px;z-index:60;transform:translate(-50%,20px);opacity:0;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;transition:.3s;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.spin{display:inline-block;width:16px;height:16px;border:2.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-3px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.login{position:fixed;inset:0;z-index:70;background:var(--bg);overflow:auto}.login[hidden]{display:none}
+.login .in{max-width:400px;margin:auto;padding:48px 20px;text-align:center}
+</style>
+</head>
+<body>
+<header class="top"><div class="in"><img src="img/logo.webp" alt=""><b>StudyMate</b><span class="sync" id="sync"><i></i><span>Loading…</span></span><button class="gear" id="gear" aria-label="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></header>
+
+<main>
+<section class="view" id="v-today" aria-label="Today"></section>
+<section class="view" id="v-courses" aria-label="Courses"></section>
+<section class="view" id="v-practice" aria-label="Practice"></section>
+<section class="view" id="v-ai" aria-label="AI tutor"></section>
+<section class="view" id="v-planner" aria-label="Planner"></section>
+</main>
+
+<nav class="tabs" aria-label="Main"><div class="in">
+<button class="tab" data-go="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Today</button>
+<button class="tab" data-go="courses"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M8 7h7"/></svg>Courses</button>
+<button class="tab" data-go="practice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 12 3 3 5-6"/></svg>Practice</button>
+<button class="tab" data-go="ai"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9 11h.01M12 11h.01M15 11h.01" stroke-width="3" stroke-linecap="round"/></svg>AI Tutor</button>
+<button class="tab" data-go="planner"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Planner</button>
+</div></nav>
+<button class="fab" id="addBtn" aria-label="Add">+</button>
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<div class="login" id="login" hidden><div class="in" id="loginBox"></div></div>
+
+<script>
+{
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4} (.+)$/gm, '<b>$1</b>').replace(/^\s*[-*•] (.+)$/gm, '• $1').replace(/\n/g, '<br>');
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+const parseD = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = parseD(s); d.setDate(d.getDate() + n); return ymd(d); };
+const daysUntil = (s) => Math.round((parseD(s) - parseD(today())) / 86400000);
+const nowHM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const fmtDate = (s) => parseD(s).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+const fmtTime = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`; };
+const COLORS = { blue: '#0135be', green: '#11894a', purple: '#6b3fd1', orange: '#d9730d', teal: '#0f8a8a', red: '#d32f2f', pink: '#c2185b', navy: '#283593' };
+const KINDS = { assignment: 'Assignment', test: 'Test', exam: 'Exam', other: 'Other' };
+const TYPES = { flash: 'Flashcard', mcq: 'Multiple choice', calc: 'Calculation' };
+const INTERVAL = [0, 0, 1, 3, 7, 14];
+const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 2800); };
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+/* your 2026/2027 timetable */
+const MY_COURSES = ['AGE 301', 'AGE 303', 'AGE 305', 'AGE 307', 'AGE 309', 'UIL AGE 301', 'UIL AGE 303', 'UIL AGE 305'];
+const MY_CLASSES = [[1, 'AGE 305', '12:00', '14:00'], [1, 'UIL AGE 301', '13:00', '17:00', 'UIL AGE 301 & 303', 'UIL AGE 303'], [2, 'AGE 301', '10:00', '12:00'], [2, 'AGE 303', '12:00', '14:00'], [2, 'UIL AGE 305', '14:00', '16:00'], [4, 'AGE 307', '12:00', '14:00'], [4, 'AGE 309', '14:00', '16:00']];
+
+/* storage: your account on the StudyMate server, with an offline copy on this phone */
+const LISTS = ['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats'];
+const D = Object.fromEntries(LISTS.map((l) => [l, {}]));
+let mode = 'loading', sample = null, sampleImages = false, aiInfo = null, lastProvider = '';
+let token = null, username = '';
+try { token = localStorage.getItem('sm_token'); username = localStorage.getItem('sm_user') || ''; } catch (e) {}
+const cacheKey = () => 'sm_cache_' + username, outKey = () => 'sm_out_' + username;
+const cacheSave = () => { try { localStorage.setItem(cacheKey(), JSON.stringify(D)); } catch (e) {} };
+const cacheLoad = () => { try { const s = JSON.parse(localStorage.getItem(cacheKey()) || 'null'); if (s) for (const l of LISTS) D[l] = s[l] || {}; } catch (e) {} };
+let outbox = {};
+const outSave = () => { try { localStorage.setItem(outKey(), JSON.stringify(outbox)); } catch (e) {} };
+const outLoad = () => { try { outbox = JSON.parse(localStorage.getItem(outKey()) || '{}') || {}; } catch (e) { outbox = {}; } };
+async function api(path, opts = {}) {
+  const r = await fetch('/api/' + path, { ...opts, headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}) } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || 'Something went wrong. Try again.'); e.code = j.code || String(r.status); e.status = r.status; if (r.status === 401 && token && path !== 'login') signOut(true); throw e; }
+  return j;
+}
+const setSync = (ok, text) => { const s = $('#sync'); s.classList.toggle('ok', ok); $('span', s).textContent = text; };
+let flushing = false;
+async function flush() {
+  if (flushing || !token) return;
+  flushing = true;
+  try {
+    for (const key of Object.keys(outbox)) {
+      const w = outbox[key], [l, id] = key.split('/');
+      setSync(false, 'Saving…');
+      try { await api(`doc/${l}/${id}`, w.op === 'del' ? { method: 'DELETE' } : { method: 'PUT', body: JSON.stringify(w.obj) }); if (outbox[key] === w) delete outbox[key]; outSave(); }
+      catch (e) { if (e.status === 413) { delete outbox[key]; outSave(); toast('That item is too large to save.'); continue; } setSync(false, 'Offline: will save later'); return; }
+    }
+    setSync(true, 'Saved');
+    return true;
+  } finally { flushing = false; if (Object.keys(outbox).length) setTimeout(flush, navigator.onLine ? 600 : 5000); }
+}
+function queue(l, id, w) { outbox[`${l}/${id}`] = w; outSave(); cacheSave(); flush(); }
+async function save(l, obj) {
+  obj = { ...obj, updated: Date.now() };
+  for (const k of Object.keys(obj)) if (obj[k] === undefined) delete obj[k];
+  D[l][obj.id] = obj; render();
+  queue(l, obj.id, { op: 'put', obj });
+  return obj;
+}
+async function remove(l, id) { delete D[l][id]; render(); queue(l, id, { op: 'del' }); }
+async function pull() {
+  try {
+    const j = await api('data');
+    for (const l of LISTS) D[l] = j.lists[l] || {};
+    for (const [key, w] of Object.entries(outbox)) { const [l, id] = key.split('/'); if (w.op === 'del') delete D[l][id]; else D[l][id] = w.obj; }
+    mode = 'db'; cacheSave(); setSync(true, 'Saved'); render();
+  } catch (e) { if (e.status !== 401) { mode = 'db'; setSync(false, 'Offline: showing saved copy'); render(); } }
+}
+async function loadAI() {
+  try { aiInfo = (await api('me')).ai; } catch (e) { aiInfo = null; }
+  sample = aiInfo && (aiInfo.free || aiInfo.claude) ? makeSample() : null; sampleImages = !!aiInfo?.claude; render(true);
+}
+const blobToDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+function parseJSON(text) {
+  let t = String(text || '').replace(/```(?:json)?/gi, '').trim();
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) t = t.slice(a, b + 1);
+  try { return JSON.parse(t); } catch (e) { throw new Error('The AI reply could not be read. Please try again.'); }
+}
+function makeSample() {
+  const f = async (input, opts = {}) => {
+    const messages = typeof input === 'string' ? [{ role: 'user', content: input }] : input;
+    const images = opts.images ? await Promise.all(opts.images.map(blobToDataURL)) : undefined;
+    const j = await api('ai', { method: 'POST', body: JSON.stringify({ messages, images, json: !!opts.json }), signal: opts.signal });
+    lastProvider = j.provider; if (aiInfo) aiInfo.used = (aiInfo.used || 0) + 1;
+    opts.onText && opts.onText({ text: j.text });
+    return { text: j.text, provider: j.provider };
+  };
+  f.json = async (prompt, opts = {}) => parseJSON((await f(prompt + '\n\nReply with ONLY valid JSON. No other text before or after it.', { ...opts, json: true })).text);
+  return f;
+}
+async function startApp() { outLoad(); cacheLoad(); mode = Object.keys(D.courses).length ? 'db' : 'loading'; setSync(false, 'Syncing…'); readHash(); await flush(); await pull(); loadAI(); }
+function signOut(expired) {
+  if (token) api('logout', { method: 'POST' }).catch(() => {});
+  token = null; try { localStorage.removeItem('sm_token'); } catch (e) {}
+  for (const l of LISTS) D[l] = {};
+  sample = null; showLogin(expired ? 'Your session ended. Please sign in again.' : '');
+}
+function showLogin(msg, tab = 'in') {
+  closeSheet();
+  $('#login').hidden = false;
+  const box = $('#loginBox');
+  box.innerHTML = `<img src="img/logo.webp" alt="" style="width:76px;height:76px;border-radius:20px"><h1 style="margin-top:12px">StudyMate</h1><p class="muted" style="margin:6px 0 16px">Classes, quizzes, an AI tutor and deadlines in one place.</p>
+  <div class="seg">${[['in', 'Sign in'], ['up', 'Create account']].map(([k, t]) => `<button type="button" class="${tab === k ? 'on' : ''}" data-ltab="${k}">${t}</button>`).join('')}</div>
+  <form class="f" id="lf" style="text-align:left;margin-top:12px"><label>Username<input name="u" autocomplete="username" autocapitalize="none" required value="${esc(username)}"></label><label>Password<input name="p" type="password" autocomplete="${tab === 'up' ? 'new-password' : 'current-password'}" required></label>
+  ${tab === 'up' ? '<label>Invite code<input name="i" required autocapitalize="none" placeholder="Ask the person who shared the app"></label>' : ''}
+  <button class="btn" id="lgo">${tab === 'up' ? 'Create account' : 'Sign in'}</button><p class="note" id="lmsg" style="color:var(--red)">${esc(msg || '')}</p></form>`;
+  $$('[data-ltab]', box).forEach((b) => (b.onclick = () => showLogin('', b.dataset.ltab)));
+  $('#lf').onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target), btn = $('#lgo');
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
+    try {
+      const j = await api(tab === 'up' ? 'register' : 'login', { method: 'POST', body: JSON.stringify({ username: f.get('u'), password: f.get('p'), invite: f.get('i') }) });
+      token = j.token; username = j.username;
+      try { localStorage.setItem('sm_token', token); localStorage.setItem('sm_user', username); } catch (er) {}
+      $('#login').hidden = true; startApp();
+    } catch (er) { $('#lmsg').textContent = er.message; btn.disabled = false; btn.textContent = tab === 'up' ? 'Create account' : 'Sign in'; }
+  };
+}
+addEventListener('online', flush);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && token && !Object.keys(outbox).length) pull(); });
+
+/* derived */
+const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const courses = () => Object.values(D.courses).sort((a, b) => (a.code.startsWith('UIL') - b.code.startsWith('UIL')) || a.code.localeCompare(b.code));
+const course = (id) => D.courses[id];
+const findCourse = (code) => courses().find((c) => norm(c.code) === norm(code));
+const cColor = (c) => COLORS[c?.color] || COLORS.blue;
+const settings = () => D.settings.main || { id: 'main' };
+const clsName = (x) => x.label || course(x.courseId)?.code || 'Class';
+const clsColor = (x) => cColor(course(x.courseId));
+const classesOn = (dow) => Object.values(D.classes).filter((c) => +c.day === dow).sort((a, b) => a.start.localeCompare(b.start));
+const openItems = () => Object.values(D.items).filter((i) => !i.done).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+const cardsOf = (cid) => Object.values(D.cards).filter((c) => !cid || c.courseId === cid);
+const dueCards = (cid) => cardsOf(cid).filter((c) => (c.next || '') <= today());
+const topicsOf = (c) => c?.topics || [];
+const quizzes = (cid) => Object.values(D.quizzes).filter((q) => !cid || q.courseId === cid).sort((a, b) => (b.at || 0) - (a.at || 0));
+const quizAvg = (cid) => { const q = quizzes(cid).slice(0, 10); return q.length ? Math.round(q.reduce((a, x) => a + x.pct, 0) / q.length) : null; };
+function courseStats(cid) {
+  const c = course(cid), t = topicsOf(c), done = t.filter((x) => x.done).length;
+  return { topics: t.length, done, pct: t.length ? Math.round((done / t.length) * 100) : 0, cards: cardsOf(cid).length, quiz: quizAvg(cid) };
+}
+const countdown = (date) => { const n = daysUntil(date); return n < 0 ? `${-n} day${n === -1 ? '' : 's'} late` : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `In ${n} days`; };
+const urgency = (date) => { const n = daysUntil(date); return n <= 2 ? 'red' : n <= 7 ? 'amber' : ''; };
+function nextClass() {
+  for (let k = 0; k < 8; k++) {
+    const date = addDays(today(), k), list = classesOn(parseD(date).getDay()).filter((c) => k > 0 || c.end > nowHM());
+    if (list.length) return { c: list[0], date, k };
+  }
+  return null;
+}
+const hasSample = () => ['cards', 'items', 'mats', 'logs'].some((l) => Object.values(D[l]).some((x) => x.sample)) || courses().some((c) => topicsOf(c).some((t) => t.sample));
+
+/* routing */
+let route = 'today', courseView = null, selDay = today(), pTab = 'quiz', aiTab = 'chat', aiCourse = '', lib = { c: '', t: '', q: '' };
+const go = (r) => { if (location.hash.slice(1) === r) readHash(); else location.hash = r; };
+function readHash() {
+  const h = location.hash.slice(1) || 'today';
+  if (h.startsWith('course-')) { route = 'courses'; courseView = h.slice(7); }
+  else { route = ['today', 'courses', 'practice', 'ai', 'planner'].includes(h) ? h : 'today'; if (route === 'courses') courseView = null; }
+  render(true); window.scrollTo(0, 0);
+}
+addEventListener('hashchange', readHash);
+
+/* render */
+function render(force) {
+  $$('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + route));
+  $$('.tab').forEach((t) => t.classList.toggle('on', t.dataset.go === route));
+  $('#addBtn').hidden = (route === 'ai' && aiTab === 'chat') || (route === 'practice' && !!session);
+  const view = $('#v-' + route), ae = document.activeElement;
+  const typing = ae && view.contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName);
+  if (route === 'ai') return renderAI(force);
+  if (route === 'practice' && pTab === 'cards' && !session) return renderPractice(force);
+  if (typing && !force) return;
+  if (route === 'today') renderToday();
+  if (route === 'courses') courseView && course(courseView) ? renderCourse(courseView) : renderCourses();
+  if (route === 'practice') session ? renderSession() : renderPractice(true);
+  if (route === 'planner') renderPlanner();
+}
+const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+
+/* Today / dashboard */
+function renderToday() {
+  const v = $('#v-today'), s = settings();
+  if (!courses().length && mode !== 'loading') {
+    v.innerHTML = `<div class="onb"><img src="img/welcome.webp" alt="A student studying with a phone and books"><h1 style="margin-top:14px">Welcome to StudyMate</h1>
+    <p class="muted">Your classes, notes, quizzes, AI tutor and deadlines in one place.</p>
+    <form class="f" id="onb"><label>Your first name<input name="name" value="${esc(s.name || '')}" autocomplete="given-name" placeholder="e.g. Samad"></label>
+    <button class="btn">Set up my 8 courses & timetable</button><button type="button" class="link" data-act="addCourse">Or start empty and add courses myself</button></form>
+    <p class="note">Sets up AGE 301, 303, 305, 307, 309 and UIL AGE 301, 303, 305 with your 2026/2027 class times.</p></div>`;
+    $('#onb').onsubmit = async (e) => { e.preventDefault(); const n = new FormData(e.target).get('name').trim(); if (n) await save('settings', { ...s, id: 'main', name: n }); await setupTimetable(); };
+    return;
+  }
+  const days = Array.from({ length: 7 }, (_, i) => addDays(today(), i));
+  const dow = parseD(selDay).getDay(), cls = classesOn(dow);
+  const plan = Object.values(D.plan).filter((p) => p.date === selDay).sort((a, b) => (a.order || 0) - (b.order || 0));
+  const open = openItems(), week = open.filter((i) => daysUntil(i.date) <= 7);
+  const soon = open.filter((i) => daysUntil(i.date) <= 14), shown = soon.length ? soon : open.slice(0, 3);
+  const nDue = dueCards().length, avg = quizAvg(), nx = nextClass();
+  const logs = Object.values(D.logs).sort((a, b) => b.date.localeCompare(a.date) || (b.updated || 0) - (a.updated || 0)).slice(0, 3);
+  const hasDue = (d) => open.some((i) => i.date === d);
+  v.innerHTML = `<div class="hello"><h1>${greet()}${s.name ? ', ' + esc(s.name) : ''}!</h1><p>${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>
+  ${!Object.keys(D.classes).length ? `<div class="banner"><p>Your timetable isn't set up yet.</p><button class="btn sm" data-act="setup">Load my timetable</button></div>` : ''}
+  <div class="stats">
+    <button class="stat blue" data-go="planner"><b>${classesOn(new Date().getDay()).length}</b><span>classes today</span></button>
+    <button class="stat ${week.length ? 'red' : ''}" data-go="planner"><b>${week.length}</b><span>due this week</span></button>
+    <button class="stat" data-act="review"><b>${nDue}</b><span>questions to review</span></button>
+    <button class="stat green" data-act="quiz"><b>${avg === null ? '–' : avg + '%'}</b><span>quiz average</span></button>
+  </div>
+  ${nx ? `<div class="next" style="background:${clsColor(nx.c)}"><div><small>Next class</small><div class="big">${esc(clsName(nx.c))}</div><small>${esc(fmtTime(nx.c.start))}–${esc(fmtTime(nx.c.end))}${nx.c.venue ? ' · ' + esc(nx.c.venue) : ''}</small></div><div class="when">${nx.k === 0 ? (nx.c.start <= nowHM() ? 'Now' : 'Today') : nx.k === 1 ? 'Tomorrow' : esc(DAYS[parseD(nx.date).getDay()])}</div></div>` : ''}
+  <div class="sec"><header><h2>Deadlines</h2><button class="link" data-act="addItem">+ Add</button></header>
+  ${shown.length ? `<div class="list">${shown.slice(0, 5).map(itemRow).join('')}</div>${open.length > 5 ? `<button class="link" data-go="planner">See all ${open.length} deadlines →</button>` : ''}`
+    : `<div class="empty"><img src="img/nothing-due.webp" alt="A relaxed student"><p>No deadlines yet. Add assignments, tests and exams so you never miss one.</p><button class="btn ghost" data-act="addItem">Add a deadline</button></div>`}</div>
+  <div class="sec"><header><h2>Quick actions</h2></header><div class="quick">
+    <button data-act="quiz"><span>✓</span>Start quiz</button><button data-go="ai"><span>💬</span>Ask AI</button><button data-act="addLog"><span>✎</span>Class note</button><button data-act="flash"><span>🃏</span>Flashcards</button></div></div>
+  <div class="sec"><header><h2>Classes</h2><small>${esc(selDay === today() ? 'today' : fmtDate(selDay))}</small></header>
+  <div class="strip">${days.map((d) => { const dt = parseD(d); return `<button class="day ${d === selDay ? 'on' : ''}" data-day="${d}"><small>${d === today() ? 'Today' : DAYS[dt.getDay()].slice(0, 3)}</small><b>${dt.getDate()}</b>${hasDue(d) ? '<span class="d"></span>' : ''}</button>`; }).join('')}</div>
+  <div style="margin-top:10px">${cls.length ? `<div class="card list">${cls.map((c) => `<div class="cls" style="--c:${clsColor(c)}"><span class="t">${esc(fmtTime(c.start))}</span><div class="bar"><b>${esc(clsName(c))}</b> <span class="small muted">${esc(course(c.courseId)?.title || '')}</span><small>${esc(fmtTime(c.start))}–${esc(fmtTime(c.end))}${c.venue ? ' · ' + esc(c.venue) : ''}</small></div></div>`).join('')}</div>` : `<p class="muted small">No classes on ${esc(DAYS[dow])}.</p>`}</div></div>
+  <div class="sec"><header><h2>Reading</h2><small>${plan.length ? `${plan.filter((p) => p.done).length}/${plan.length} done` : ''}</small></header>
+  ${plan.length ? `<div class="card">${plan.map((p) => `<div class="plan"><button class="check ${p.done ? 'on' : ''}" data-plan="${p.id}" aria-label="Mark done">${p.done ? '✓' : ''}</button><div class="tx"><b>${esc(course(p.courseId)?.code || '')}</b> ${esc(p.text)}</div></div>`).join('')}</div>` : `<p class="muted small">No reading planned for this day. Add a test or exam date and StudyMate splits the topics into daily reading.</p>`}</div>
+  <div class="sec"><header><h2>Course progress</h2><button class="link" data-go="courses">All courses</button></header>
+  <div class="card">${courses().map((c) => { const st = courseStats(c.id); return `<button class="cprog" data-course="${c.id}"><b style="color:${cColor(c)}">${esc(c.code)}</b><div class="prog"><i style="width:${st.pct}%"></i></div><em>${st.topics ? st.pct + '%' : '–'}</em></button>`; }).join('')}
+  <p class="note">Bars show topics ticked as covered. Add topics inside each course.</p></div></div>
+  <div class="sec"><header><h2>Latest class notes</h2><button class="link" data-act="addLog">+ Add</button></header>
+  ${logs.length ? `<div class="list">${logs.map((l) => `<div class="log" style="--c:${cColor(course(l.courseId))}"><small>${esc(course(l.courseId)?.code || '')} · ${esc(fmtDate(l.date))}</small><div><b>${esc(l.topic)}</b></div>${l.notes ? `<p class="small">${esc(l.notes.slice(0, 160))}${l.notes.length > 160 ? '…' : ''}</p>` : ''}</div>`).join('')}</div>` : '<p class="muted small">After each class, tap “Class note” and write what was taught. It builds your class log for each course.</p>'}</div>`;
+}
+function itemRow(i) {
+  const c = course(i.courseId), u = urgency(i.date);
+  return `<div class="card due ${u === 'red' ? 'urgent' : ''}"><button class="check ${i.done ? 'on' : ''}" data-item="${i.id}" aria-label="Mark done">${i.done ? '✓' : ''}</button>
+  <div class="tx"><b>${esc(i.title)}</b><small>${esc(KINDS[i.kind] || 'Due')} · ${esc(c?.code || 'General')} · ${esc(fmtDate(i.date))}${i.time ? ' ' + esc(fmtTime(i.time)) : ''}</small></div>
+  <span class="pill ${u}">${esc(countdown(i.date))}</span><button class="x" data-edit-item="${i.id}" aria-label="Edit">⋯</button></div>`;
+}
+
+/* Courses */
+function renderCourses() {
+  const v = $('#v-courses'), cs = courses();
+  v.innerHTML = `<header class="row sb"><h1>Courses</h1><button class="btn sm" data-act="addCourse">+ Course</button></header>
+  ${cs.length ? `<div class="list sec" style="margin-top:16px">${cs.map((c) => { const s = courseStats(c.id), nx = openItems().find((i) => i.courseId === c.id), nLogs = Object.values(D.logs).filter((l) => l.courseId === c.id).length;
+    return `<button class="card ccard" style="--c:${cColor(c)}" data-course="${c.id}"><div class="row sb"><span class="code">${esc(c.code)}</span>${nx ? `<span class="pill ${urgency(nx.date)}">${esc(KINDS[nx.kind] || 'Due')}: ${esc(countdown(nx.date))}</span>` : ''}</div>
+    <div class="${c.title ? '' : 'muted small'}">${esc(c.title || 'Tap to add the course title')}</div><div class="prog" style="margin-top:10px"><i style="width:${s.pct}%"></i></div>
+    <div class="meta"><span class="pill green">${s.done}/${s.topics} topics</span><span class="pill">${plural(nLogs, 'class note')}</span><span class="pill">${plural(s.cards, 'question')}</span>${s.quiz !== null ? `<span class="pill ${s.quiz < 50 ? 'red' : 'green'}">Quiz ${s.quiz}%</span>` : ''}</div></button>`; }).join('')}</div>`
+    : `<div class="empty sec"><img src="img/empty-courses.webp" alt="A stack of books"><p>No courses yet.</p><button class="btn" data-act="setup">Set up my 8 courses</button></div>`}`;
+}
+function renderCourse(id) {
+  const c = course(id), s = courseStats(id), v = $('#v-courses');
+  const logs = Object.values(D.logs).filter((l) => l.courseId === id).sort((a, b) => b.date.localeCompare(a.date));
+  const mats = Object.values(D.mats).filter((m) => m.courseId === id).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  const items = Object.values(D.items).filter((i) => i.courseId === id && !i.done).sort((a, b) => a.date.localeCompare(b.date));
+  const cls = Object.values(D.classes).filter((x) => x.courseId === id || x.also === id).sort((a, b) => a.day - b.day);
+  v.innerHTML = `<button class="link" data-go="courses">← Courses</button>
+  <div class="card" style="margin-top:6px"><div class="row sb"><h1 style="color:${cColor(c)}">${esc(c.code)}</h1><button class="btn sm line" data-edit-course="${id}">Edit</button></div>
+  <p style="margin:4px 0 0" class="${c.title ? '' : 'muted'}">${esc(c.title || 'No title yet. Tap Edit to add it.')}</p>${cls.length ? `<p class="small muted" style="margin:4px 0 0">${cls.map((x) => `${esc(DAYS[x.day].slice(0, 3))} ${esc(fmtTime(x.start))}–${esc(fmtTime(x.end))}`).join(' · ')}</p>` : ''}
+  <div class="prog" style="margin-top:12px"><i style="width:${s.pct}%"></i></div><div class="meta"><span class="pill green">${s.pct}% of topics done</span><span class="pill">${plural(s.cards, 'question')}</span>${s.quiz !== null ? `<span class="pill">Quiz avg ${s.quiz}%</span>` : ''}</div>
+  <div class="chips" style="margin-top:12px"><button class="btn sm" data-act="quiz" data-c="${id}">Quiz</button><button class="btn sm ghost" data-act="flash" data-c="${id}">Flashcards</button><button class="btn sm ghost" data-ask="${id}">💬 Ask AI</button><button class="btn sm ghost" data-act="material" data-c="${id}">✨ Notes → questions</button></div></div>
+  <div class="sec"><header><h2>Class log</h2><button class="btn sm" data-act="addLog" data-c="${id}">+ Class note</button></header>
+  ${logs.length ? `<div class="list">${logs.map((l) => `<div class="log" style="--c:${cColor(c)}"><small>${esc(fmtDate(l.date))}</small><div class="row sb"><b>${esc(l.topic)}</b><span><button class="x" data-q-log="${l.id}" aria-label="Make questions from this note" title="Make questions">✨</button><button class="x" data-del-log="${l.id}" aria-label="Delete note">×</button></span></div>${l.notes ? `<p>${esc(l.notes)}</p>` : ''}</div>`).join('')}</div>` : '<p class="muted small">After each class, add what was taught and a few notes. Tap ✨ on a note later to turn it into questions.</p>'}</div>
+  <div class="sec"><header><h2>Topics</h2><span class="chips"><button class="link" data-act="topics" data-c="${id}">+ Add</button>${sample ? `<button class="link" data-act="outline" data-c="${id}">From outline</button>` : ''}</span></header>
+  ${topicsOf(c).length ? `<div class="card">${topicsOf(c).map((t) => `<div class="topic ${t.done ? 'done' : ''}"><button class="check ${t.done ? 'on' : ''}" data-topic="${t.id}" aria-label="Done">${t.done ? '✓' : ''}</button><span>${esc(t.title)}</span><button class="x" data-del-topic="${t.id}" aria-label="Delete topic">×</button></div>`).join('')}</div>`
+    : `<p class="muted small">Add the topics from your course outline. They become your checklist and your exam reading plan.</p>`}</div>
+  <div class="sec"><header><h2>Summaries & formulas</h2><button class="link" data-act="material" data-c="${id}">+ Add</button></header>
+  ${mats.length ? `<div class="list">${mats.map((m) => `<div class="card mat"><div class="row sb"><h3>${esc(m.title)}</h3><button class="x" data-del-mat="${m.id}" aria-label="Delete">×</button></div><p style="margin:0;white-space:pre-wrap">${esc(m.summary)}</p>
+    ${(m.formulas || []).length ? `<ul>${m.formulas.map((f) => `<li><b>${esc(f.name)}</b>: <span class="formula">${esc(f.formula)}</span>${f.meaning ? ` <span class="muted small">${esc(f.meaning)}</span>` : ''}</li>`).join('')}</ul>` : ''}</div>`).join('')}</div>` : `<p class="muted small">Paste notes, snap a photo or pick a PDF with “Notes → questions”. StudyMate saves a summary, formulas and questions here.</p>`}</div>
+  <div class="sec"><header><h2>Deadlines</h2><button class="link" data-act="addItem" data-c="${id}">+ Add</button></header>
+  ${items.length ? `<div class="list">${items.map(itemRow).join('')}</div>` : '<p class="muted small">No assignments or tests yet.</p>'}</div>
+  <div class="sec"><button class="btn red sm" data-del-course="${id}">Delete course</button></div>`;
+}
+
+/* Practice */
+let session = null, timerInt = null;
+function renderPractice(force) {
+  const v = $('#v-practice'), all = cardsOf(), cs = courses();
+  const segs = `<h1>Practice</h1><div class="seg" role="tablist">${[['quiz', 'Quiz'], ['cards', 'Flashcards'], ['review', 'Review missed']].map(([k, t]) => `<button class="${pTab === k ? 'on' : ''}" data-ptab="${k}">${t}</button>`).join('')}</div>`;
+  if (!all.length && pTab !== 'cards') {
+    v.dataset.key = ''; v.innerHTML = segs + `<div class="empty sec"><img src="img/practice.webp" alt="A student practising on a phone"><p>No questions yet. Make them from your notes, ask the AI tutor, or load sample questions to see how it works.</p>
+    <div class="list" style="max-width:320px;margin:auto">${cs.length ? `<button class="btn" data-act="material">✨ Notes → questions</button><button class="btn ghost" data-act="aiq">💬 Ask AI to make questions</button><button class="btn ghost" data-act="addCard">+ Write my own flashcard</button>` : ''}<button class="btn line" data-act="loadSample">Load sample questions</button></div></div>`;
+    return;
+  }
+  if (pTab === 'quiz') {
+    v.dataset.key = '';
+    const hist = quizzes().slice(0, 8);
+    v.innerHTML = segs + `<div class="sec" style="margin-top:14px"><button class="hero" data-act="quiz"><img src="img/practice.webp" alt=""><div><b>Start a quiz</b><span>Pick a course, number of questions and a timer. ${plural(all.length, 'question')} available.</span></div></button></div>
+    <div class="sec"><header><h2>Quiz by course</h2></header><div class="card">${cs.map((c) => { const n = cardsOf(c.id).length, a = quizAvg(c.id);
+      return `<div class="hist"><div><b style="color:${cColor(c)}">${esc(c.code)}</b><div class="small muted">${plural(n, 'question')}${a !== null ? ` · avg ${a}%` : ''}</div></div>${n ? `<button class="btn sm" data-act="quiz" data-c="${c.id}">Quiz</button>` : `<button class="btn sm ghost" data-act="aiq" data-c="${c.id}">Add</button>`}</div>`; }).join('')}</div></div>
+    <div class="sec"><header><h2>Past quizzes</h2><small>${hist.length ? 'latest first' : ''}</small></header>
+    ${hist.length ? `<div class="card">${hist.map((q) => `<div class="hist"><div><b>${esc(q.courseId ? course(q.courseId)?.code || 'Course' : 'All courses')}</b><div class="small muted">${esc(fmtDate(q.date))} · ${q.right}/${q.total} correct${q.secs ? ` · ${Math.round(q.secs / 60) || '<1'} min` : ''}</div></div><span class="pill ${q.pct >= 70 ? 'green' : q.pct >= 50 ? 'amber' : 'red'}">${q.pct}%</span></div>`).join('')}</div>` : '<p class="muted small">Your quiz scores will show here so you can see your progress.</p>'}</div>`;
+    return;
+  }
+  if (pTab === 'review') {
+    v.dataset.key = '';
+    const due = dueCards(), missed = all.filter((x) => (x.wrong || 0) > 0);
+    const weak = [...missed].sort((a, b) => (b.wrong - (b.right || 0)) - (a.wrong - (a.right || 0))).slice(0, 6);
+    v.innerHTML = segs + `<div class="score sec" style="margin-top:14px"><div><b style="color:var(--red)">${due.length}</b><small>to review now</small></div><div><b>${missed.length}</b><small>ever missed</small></div><div><b>${all.length}</b><small>questions</small></div></div>
+    <div class="sec"><button class="btn wide" data-act="review" ${due.length ? '' : 'disabled'}>${due.length ? `Review ${plural(due.length, 'question')} now` : 'All caught up'}</button>
+    <p class="note">Questions you miss come back the same day. Each time you get one right it waits longer: 1, 3, 7, then 14 days.</p></div>
+    <div class="sec"><header><h2>Due by course</h2></header><div class="card">${cs.filter((c) => cardsOf(c.id).length).map((c) => { const d = dueCards(c.id).length; return `<div class="hist"><div><b style="color:${cColor(c)}">${esc(c.code)}</b><div class="small muted">${d} to review</div></div><button class="btn sm ${d ? '' : 'ghost'}" data-act="review" data-c="${c.id}" ${d ? '' : 'disabled'}>Review</button></div>`; }).join('') || '<p class="muted small">No questions yet.</p>'}</div></div>
+    ${weak.length ? `<div class="sec"><header><h2>Weak spots</h2><small>missed most</small></header><div class="card">${weak.map((x) => `<div class="weak"><span>${esc(x.topic || x.q.slice(0, 60))} <span class="small muted">${esc(course(x.courseId)?.code || '')}</span></span><span class="pill red">${x.wrong} missed</span></div>`).join('')}</div></div>` : ''}`;
+    return;
+  }
+  if (force || v.dataset.key !== 'cards') {
+    v.dataset.key = 'cards';
+    v.innerHTML = segs + `<div class="filters"><select id="fC" aria-label="Course"><option value="">All courses</option>${cs.map((c) => `<option value="${c.id}" ${lib.c === c.id ? 'selected' : ''}>${esc(c.code)}</option>`).join('')}</select><select id="fT" aria-label="Topic"></select><input id="fQ" type="search" placeholder="Search questions…" value="${esc(lib.q)}"></div>
+    <div class="chips" style="margin-top:10px"><button class="btn sm" id="flipBtn">🃏 Flip through</button><button class="btn sm ghost" data-act="addCard">+ Add card</button>${sample ? '<button class="btn sm ghost" data-act="aiq">✨ AI: make questions</button>' : ''}</div><div id="libList" class="list sec" style="margin-top:14px"></div>`;
+    $('#fC').onchange = (e) => { lib.c = e.target.value; lib.t = ''; renderLib(); };
+    $('#fT').onchange = (e) => { lib.t = e.target.value; renderLib(); };
+    $('#fQ').oninput = (e) => { lib.q = e.target.value; renderLib(); };
+    $('#flipBtn').onclick = () => { const ids = libFiltered().map((c) => c.id); if (!ids.length) return toast('No cards match'); startSession({ mode: 'flip', ids }); };
+  }
+  renderLib();
+}
+function libFiltered() {
+  const q = lib.q.trim().toLowerCase();
+  return cardsOf(lib.c || undefined).filter((c) => (!lib.t || c.topic === lib.t) && (!q || (c.q + ' ' + c.a + ' ' + (c.topic || '')).toLowerCase().includes(q))).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+}
+function renderLib() {
+  const fT = $('#fT'), list = $('#libList'); if (!fT || !list) return;
+  const topics = [...new Set(cardsOf(lib.c || undefined).map((c) => c.topic).filter(Boolean))].sort();
+  fT.innerHTML = `<option value="">All topics</option>${topics.map((t) => `<option ${t === lib.t ? 'selected' : ''}>${esc(t)}</option>`).join('')}`;
+  const cards = libFiltered();
+  list.innerHTML = cards.length ? `<p class="small muted" style="margin:0">${plural(cards.length, 'card')}</p>` + cards.slice(0, 150).map((c) => `<div class="card qi"><div class="row sb"><span class="chips"><span class="pill">${esc(TYPES[c.type] || 'Flashcard')}</span><span class="pill grey">${esc(course(c.courseId)?.code || '')}${c.topic ? ' · ' + esc(c.topic) : ''}</span>${c.sample ? '<span class="pill amber">Sample</span>' : ''}</span><button class="x" data-edit-card="${c.id}" aria-label="Edit card">⋯</button></div>
+    <div style="margin-top:8px;font-weight:700">${esc(c.q)}</div><details><summary>Show answer</summary><div class="ans">${esc(c.a)}${(c.steps || []).length ? `<ol class="steps">${c.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}</div></details></div>`).join('')
+    : `<div class="empty"><p>No flashcards here yet.</p><button class="btn" data-act="addCard">Add a flashcard</button></div>`;
+}
+
+function startSession(o) {
+  let pool = o.ids ? o.ids.map((id) => D.cards[id]).filter(Boolean) : cardsOf(o.courseId || undefined);
+  if (o.mode === 'review') pool = pool.filter((c) => (c.next || '') <= today());
+  if (!pool.length) { toast(o.mode === 'review' ? 'Nothing to review right now' : 'No questions yet for this choice'); return; }
+  pool = o.mode === 'flip' ? pool : shuffle(pool).slice(0, o.count || 20);
+  session = { ...o, queue: pool.map((c) => c.id), i: 0, right: 0, wrong: 0, revealed: false, picked: null, missed: [], start: Date.now(), ends: o.minutes ? Date.now() + o.minutes * 60000 : 0, done: false };
+  clearInterval(timerInt);
+  if (session.ends) timerInt = setInterval(() => { if (!session || session.done) return clearInterval(timerInt); const left = session.ends - Date.now(); if (left <= 0) { toast("Time's up"); finishSession(); } else { const t = $('#timer'); if (t) { t.textContent = `${Math.floor(left / 60000)}:${pad(Math.floor((left % 60000) / 1000))}`; t.classList.toggle('low', left < 60000); } } }, 1000);
+  go('practice');
+}
+function finishSession() {
+  if (!session || session.done) return;
+  session.done = true; clearInterval(timerInt);
+  const total = session.right + session.wrong;
+  if (session.mode === 'quiz' && total) save('quizzes', { id: uid(), courseId: session.courseId || '', date: today(), at: Date.now(), total, right: session.right, pct: Math.round((session.right / total) * 100), secs: Math.round((Date.now() - session.start) / 1000) });
+  render(true);
+}
+function renderSession() {
+  const v = $('#v-practice'), s = session;
+  if (s.done || s.i >= s.queue.length) {
+    if (!s.done) return finishSession();
+    const t = s.right + s.wrong, pct = t ? Math.round((s.right / t) * 100) : 0;
+    v.innerHTML = `<div class="empty"><img src="img/${pct >= 50 ? 'nothing-due' : 'practice'}.webp" alt=""><h1>${s.mode === 'flip' ? 'All cards done' : pct >= 70 ? 'Great work!' : pct >= 50 ? 'Good effort' : 'Keep practising'}</h1></div>
+    ${t ? `<div class="score sec" style="margin-top:14px"><div><b>${pct}%</b><small>score</small></div><div><b style="color:var(--green)">${s.right}</b><small>correct</small></div><div><b style="color:var(--red)">${s.wrong}</b><small>missed</small></div></div>` : ''}
+    ${s.missed.length ? `<div class="sec"><header><h2>Your mistakes</h2><small>they'll come back in Review</small></header><div class="list">${[...new Set(s.missed)].map((id) => { const c = D.cards[id]; if (!c) return ''; return `<div class="card"><b>${esc(c.q)}</b><div class="ans" style="margin-top:8px">Correct answer: ${esc(c.a)}${(c.steps || []).length ? `<ol class="steps">${c.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}</div>${sample ? `<div id="ex-${id}"></div><button class="link" data-explain="${id}">Explain this</button>` : ''}</div>`; }).join('')}</div></div>` : ''}
+    <div class="sec list"><button class="btn" data-end>Back to Practice</button>${s.mode === 'quiz' ? `<button class="btn ghost" data-again>Try another quiz</button>` : ''}</div>`;
+    return;
+  }
+  const c = D.cards[s.queue[s.i]];
+  if (!c) { s.i++; return renderSession(); }
+  const co = course(c.courseId), rev = s.revealed, opts = c.type === 'mcq' && c.options?.length ? c.options : null;
+  const left = s.ends ? Math.max(0, s.ends - Date.now()) : 0;
+  const top = `<div class="qtop"><button class="link" data-end>✕ End</button><span class="small muted">${esc(s.mode === 'quiz' ? 'Quiz' : s.mode === 'flip' ? 'Flashcards' : 'Review')} · ${s.i + 1}/${s.queue.length}</span>${s.ends ? `<span class="timer ${left < 60000 ? 'low' : ''}" id="timer">${Math.floor(left / 60000)}:${pad(Math.floor((left % 60000) / 1000))}</span>` : `<span class="small muted">${s.right}✓ ${s.wrong}✗</span>`}</div><div class="qbar"><i style="width:${(s.i / s.queue.length) * 100}%"></i></div>`;
+  const stepsHtml = (c.steps || []).length ? `<ol class="steps">${c.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : '';
+  if (s.mode === 'flip') {
+    v.innerHTML = top + `<div class="qcard flip ${rev ? 'back' : ''}" data-reveal role="button" tabindex="0"><span class="side">${rev ? 'Answer' : esc(co?.code || '') + (c.topic ? ' · ' + esc(c.topic) : '')}</span><div class="q">${esc(rev ? c.a : c.q)}</div>${rev ? stepsHtml : ''}<span class="small muted">${rev ? '' : 'Tap to flip'}</span></div>
+    <div class="qnav" style="margin-top:14px">${rev ? `<button class="btn red" data-next="0">Again</button><button class="btn green" data-next="1">Knew it</button>` : `<button class="btn line" data-prev ${s.i ? '' : 'disabled'}>← Back</button><button class="btn" data-reveal>Flip</button><button class="btn line" data-skip>Skip →</button>`}</div>`;
+    return;
+  }
+  v.innerHTML = top + `<div class="qcard"><span class="pill" style="align-self:flex-start">${esc(TYPES[c.type] || 'Flashcard')} · ${esc(co?.code || '')}${c.topic ? ' · ' + esc(c.topic) : ''}</span>
+  <div class="q">${esc(c.q)}</div>
+  ${opts ? `<div class="list">${opts.map((o, k) => { const cls = rev ? (o === c.a ? 'good' : k === s.picked ? 'bad' : '') : ''; return `<button class="opt ${cls}" data-opt="${k}" ${rev ? 'disabled' : ''}>${esc(o)}</button>`; }).join('')}</div>` : ''}
+  ${rev && !opts ? `<div class="ans"><b>Answer:</b> ${esc(c.a)}${stepsHtml}</div>` : ''}${rev && opts && stepsHtml ? `<div class="ans">${stepsHtml}</div>` : ''}
+  <div id="ex-${c.id}"></div>
+  <div class="qnav">${!rev ? (opts ? '' : `<button class="btn" data-reveal>${c.type === 'calc' ? 'Show working' : 'Show answer'}</button>`)
+    : opts ? `<button class="btn" data-next="${s.picked !== null && opts[s.picked] === c.a ? 1 : 0}">Next →</button>` : `<button class="btn red" data-next="0">Missed it</button><button class="btn green" data-next="1">Got it</button>`}
+  ${rev && sample ? `<button class="btn line" data-explain="${c.id}">Explain</button>` : ''}</div></div>`;
+}
+async function grade(ok) {
+  const s = session, c = { ...D.cards[s.queue[s.i]] };
+  if (ok) { c.box = Math.min(5, (c.box || 1) + 1); c.right = (c.right || 0) + 1; s.right++; }
+  else { c.box = 1; c.wrong = (c.wrong || 0) + 1; s.wrong++; s.missed.push(c.id); if (s.mode === 'review' && s.queue.filter((x) => x === c.id).length < 3) s.queue.push(c.id); }
+  c.next = addDays(today(), INTERVAL[c.box]);
+  s.i++; s.revealed = false; s.picked = null;
+  if (s.i >= s.queue.length) finishSession(); else renderSession();
+  window.scrollTo(0, 0);
+  await save('cards', c);
+}
+
+/* AI tutor */
+let aiPending = null, aiImage = null, aiAbort = null;
+const chatKey = () => aiCourse || 'all';
+function renderAI(force) {
+  const v = $('#v-ai'), key = aiTab + '|' + aiCourse;
+  if (!sample) {
+    v.dataset.key = ''; v.innerHTML = `<h1>AI Tutor</h1><div class="empty sec"><img src="img/welcome.webp" alt=""><p>The AI tutor isn't connected yet. Check your internet, then reopen the app. (Server owner: add the Workers AI binding named AI.)</p></div>`; return;
+  }
+  if (force || v.dataset.key !== key) {
+    v.dataset.key = key;
+    const segs = `<h1>AI Tutor</h1><div class="seg">${[['chat', 'Chat'], ['tools', 'Study tools']].map(([k, t]) => `<button class="${aiTab === k ? 'on' : ''}" data-aitab="${k}">${t}</button>`).join('')}</div>`;
+    if (aiTab === 'tools') {
+      v.innerHTML = segs + `<div class="list sec" style="margin-top:14px">${[
+        ['material', '✨', 'Notes → summary & questions', 'Paste notes, snap a photo or pick a PDF'],
+        ['aiq', '❓', 'Make questions on a topic', 'Choose a course, topic and how many'],
+        ['outline', '📋', 'Course outline → topics', 'Turns an outline into your topic checklist'],
+        ['explainTopic', '💡', 'Explain a topic simply', 'Get a plain explanation with examples'],
+        ['studyPlan', '🗓', 'What should I study today?', 'Based on your deadlines, topics and weak spots']].map(([a, i, t, s]) => `<button class="tool" data-act="${a}"><span class="i">${i}</span><span><b>${t}</b><small>${s}</small></span></button>`).join('')}</div>
+      <p class="note">The AI uses your notes and topics. Always check its answers against your lecture notes.</p>`;
+      return;
+    }
+    v.innerHTML = segs + `<div class="row" style="margin-top:6px"><select id="aiC" aria-label="Course" style="flex:1;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card)"><option value="">All my courses</option>${courses().map((c) => `<option value="${c.id}" ${aiCourse === c.id ? 'selected' : ''}>${esc(c.code)}</option>`).join('')}</select><button class="btn sm line" id="aiClear">New chat</button></div>
+    <div class="msgs" id="msgs" aria-live="polite"></div>
+    <form class="composer" id="aiF"><button type="button" class="iconbtn" id="aiPic" aria-label="Attach a photo" ${sampleImages ? '' : 'hidden'}>📷</button><input type="file" id="aiFile" accept="image/*" hidden><textarea id="aiT" rows="1" placeholder="Ask your tutor…"></textarea><button class="btn" id="aiSend" aria-label="Send">➤</button></form>`;
+    $('#aiC').onchange = (e) => { aiCourse = e.target.value; render(true); };
+    $('#aiClear').onclick = async () => { if (aiAbort) aiAbort.abort(); if (D.chats[chatKey()]) await remove('chats', chatKey()); renderMsgs(); };
+    $('#aiPic').onclick = () => $('#aiFile').click();
+    $('#aiFile').onchange = (e) => { aiImage = e.target.files[0] || null; $('#aiPic').classList.toggle('on', !!aiImage); if (aiImage) toast('Photo attached. Now type your question.'); };
+    const ta = $('#aiT'); ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
+    ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer:fine)').matches) { e.preventDefault(); $('#aiF').requestSubmit(); } };
+    $('#aiF').onsubmit = (e) => { e.preventDefault(); const t = ta.value.trim(); if (!t || aiPending) return; ta.value = ''; ta.style.height = ''; sendChat(t); };
+  }
+  renderMsgs();
+}
+function renderMsgs() {
+  const box = $('#msgs'); if (!box) return;
+  const msgs = D.chats[chatKey()]?.messages || [];
+  const c = course(aiCourse);
+  const sugg = [`Explain the main ideas in ${c ? c.code : 'my courses'} simply`, `Quiz me with 5 questions on ${c ? c.code : 'AGE 305'}`, 'What should I study today?', c ? `Make 10 flashcards for ${c.code} and save them` : 'Help me make a weekly study plan'];
+  box.innerHTML = (msgs.length ? msgs.map((m) => m.role === 'tool' ? `<div class="msg tool">✓ ${esc(m.content)}</div>` : `<div class="msg ${m.role === 'user' ? 'u' : 'a'}">${m.role === 'user' ? esc(m.content) : md(m.content)}</div>`).join('')
+    : `<div class="empty"><p>Hi${settings().name ? ' ' + esc(settings().name) : ''}! I'm your study tutor. I know your courses, class notes and deadlines. I can explain topics, quiz you, and save questions or deadlines for you.</p></div><div class="sugg">${sugg.map((x) => `<button data-sugg="${esc(x)}">${esc(x)}</button>`).join('')}</div>`)
+    + (aiPending && aiPending.key === chatKey() ? `<div class="msg a" id="pend">${aiPending.text ? md(aiPending.text) : '<span class="spin"></span>'}</div>` : '');
+  if (msgs.length || aiPending) requestAnimationFrame(() => box.lastElementChild?.scrollIntoView({ block: 'end' }));
+}
+function aiContext(cid) {
+  const cs = cid ? [course(cid)].filter(Boolean) : courses(), ids = new Set(cs.map((c) => c.id));
+  const L = [`Today is ${new Date().toDateString()}. Student's name: ${settings().name || 'unknown'}. Programme: Agricultural Education, 300 level, 2026/2027 session.`, 'COURSES:'];
+  for (const c of cs) {
+    const t = topicsOf(c), cl = Object.values(D.classes).filter((x) => x.courseId === c.id || x.also === c.id);
+    L.push(`- ${c.code}${c.title ? ' (' + c.title + ')' : ''}. Classes: ${cl.map((x) => DAYS[x.day] + ' ' + x.start + '-' + x.end).join(', ') || 'none'}. Topics: ${t.map((x) => x.title + (x.done ? ' [covered]' : '')).join('; ') || 'none added'}. Questions saved: ${cardsOf(c.id).length}. Quiz average: ${quizAvg(c.id) ?? 'no quizzes'}.`);
+  }
+  const dl = openItems().filter((i) => !cid || i.courseId === cid).slice(0, 10);
+  L.push('UPCOMING DEADLINES: ' + (dl.map((i) => `${KINDS[i.kind]} "${i.title}" for ${course(i.courseId)?.code || ''} on ${i.date} (${countdown(i.date)})`).join('; ') || 'none'));
+  const weak = cardsOf(cid || undefined).filter((x) => x.wrong).sort((a, b) => b.wrong - a.wrong).slice(0, 6);
+  if (weak.length) L.push('WEAK SPOTS (most missed): ' + weak.map((x) => `${x.topic || x.q.slice(0, 50)} (${course(x.courseId)?.code})`).join('; '));
+  const logs = Object.values(D.logs).filter((l) => ids.has(l.courseId)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, cid ? 12 : 6);
+  if (logs.length) L.push('CLASS NOTES (newest first):\n' + logs.map((l) => `[${course(l.courseId)?.code} ${l.date}] ${l.topic}: ${(l.notes || '').slice(0, cid ? 900 : 400)}`).join('\n'));
+  const mats = Object.values(D.mats).filter((m) => ids.has(m.courseId)).slice(0, cid ? 6 : 3);
+  if (mats.length) L.push('SAVED SUMMARIES:\n' + mats.map((m) => `[${course(m.courseId)?.code}] ${m.title}: ${(m.summary || '').slice(0, 600)}`).join('\n'));
+  return L.join('\n').slice(0, 14000);
+}
+/* the tutor saves things by ending its reply with an <actions>[...]</actions> block */
+const ACTION_RUN = {
+  save_questions: async ({ course: code, questions }) => { const c = findCourse(code); if (!c) throw new Error('no course ' + code); const n = await saveQuestions(c.id, questions || []); return `Saved ${plural(n, 'question')} to ${c.code}`; },
+  add_deadline: async ({ course: code, title, kind, date, time }) => { const c = findCourse(code); if (!c) throw new Error('no course ' + code); if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('date must be YYYY-MM-DD'); await save('items', { id: uid(), courseId: c.id, kind: KINDS[kind] ? kind : 'other', title: String(title || 'Deadline').slice(0, 100), date, time: /^\d{2}:\d{2}$/.test(time || '') ? time : '', done: false }); return `Added ${KINDS[kind] || 'deadline'}: ${title} (${c.code}, ${fmtDate(date)})`; },
+  add_topics: async ({ course: code, topics }) => { const c = findCourse(code); if (!c) throw new Error('no course ' + code); const known = new Set(topicsOf(c).map((t) => t.title.toLowerCase())); const add = (topics || []).map((t) => String(t).trim()).filter((t) => t && !known.has(t.toLowerCase())).slice(0, 30); await save('courses', { ...c, topics: [...topicsOf(c), ...add.map((title) => ({ id: uid(), title, done: false }))] }); return `Added ${plural(add.length, 'topic')} to ${c.code}`; },
+};
+async function runActions(text) {
+  const m = String(text).match(/<actions>([\s\S]*?)(?:<\/actions>|$)/i);
+  if (!m) return { text, notes: [] };
+  const notes = [];
+  try {
+    let a = JSON.parse(m[1].replace(/```(?:json)?/gi, '').trim());
+    if (!Array.isArray(a)) a = a.actions || [a];
+    for (const x of a) { const f = ACTION_RUN[x?.type]; if (!f) continue; try { notes.push(await f(x)); } catch (e) { notes.push(`Couldn't ${String(x.type).replace('_', ' ')}: ${e.message}`); } }
+  } catch (e) { notes.push("Couldn't read the save request. Ask me again."); }
+  return { text: text.replace(m[0], '').trim() || 'Done.', notes };
+}
+const ACTIONS_HELP = `If (and only if) the student asks you to save or add questions/flashcards, a deadline, or topics, end your reply with ONE block like this (JSON array, exact course codes, dates as YYYY-MM-DD):
+<actions>[{"type":"save_questions","course":"AGE 305","questions":[{"type":"mcq","topic":"Teaching methods","q":"Question?","a":"Right answer","options":["Right answer","Wrong 1","Wrong 2","Wrong 3"]},{"type":"flash","topic":"…","q":"…","a":"…"},{"type":"calc","topic":"…","q":"…","a":"…","steps":["step 1","step 2"]}]},{"type":"add_deadline","course":"AGE 301","title":"Test 1","kind":"test","date":"2027-01-15","time":"10:00"},{"type":"add_topics","course":"AGE 303","topics":["Topic A","Topic B"]}]</actions>
+Include only the actions asked for. Never mention or explain the block; just say briefly what you saved.`;
+async function sendChat(text) {
+  const key = chatKey(), prev = (D.chats[key]?.messages || []);
+  const img = aiImage; aiImage = null; $('#aiPic')?.classList.remove('on'); const fi = $('#aiFile'); if (fi) fi.value = '';
+  let msgs = [...prev, { role: 'user', content: text + (img ? '\n📷 (photo attached)' : '') }];
+  aiPending = { key, text: '' };
+  await save('chats', { id: key, messages: msgs.slice(-30) });
+  renderMsgs();
+  const hist = msgs.filter((m) => m.role !== 'tool').slice(-12).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content).slice(0, 3000) }));
+  while (hist.length && hist[0].role !== 'user') hist.shift();
+  const sys = `You are StudyMate's AI tutor for a university student studying Agricultural Education in Nigeria. Be friendly, clear and practical. Keep answers short (under 220 words) unless the student asks for more. Use simple English, short paragraphs and "- " bullets; use **bold** for key terms. When quizzing, ask one question at a time and wait for the answer. Use the student's own notes below where relevant, and say plainly when something is not in their notes.\n\n${ACTIONS_HELP}\n\nSTUDENT DATA:\n${aiContext(aiCourse)}\n\n---\nStudent's message:\n`;
+  hist[hist.length - 1] = { role: 'user', content: sys + hist[hist.length - 1].content };
+  aiAbort = new AbortController();
+  try {
+    const r = await sample(hist, { signal: aiAbort.signal, images: img ? [await shrinkImage(img)] : undefined });
+    const { text: clean, notes } = await runActions(String(r.text || ''));
+    msgs = [...msgs, ...notes.map((t) => ({ role: 'tool', content: t })), { role: 'assistant', content: clean.slice(0, 6000) }];
+  } catch (e) {
+    const m = e?.name === 'AbortError' ? 'Stopped.' : e?.message || 'Sorry, something went wrong. Please try again.';
+    msgs = [...msgs, { role: 'assistant', content: m }];
+  }
+  aiPending = null; aiAbort = null;
+  await save('chats', { id: key, messages: msgs.slice(-30) });
+  renderMsgs();
+}
+function askAI(text, cid) { aiTab = 'chat'; if (cid !== undefined) aiCourse = cid; closeSheet(); go('ai'); setTimeout(() => { if (sample && !aiPending) sendChat(text); }, 150); }
+
+/* Planner */
+function renderPlanner() {
+  const v = $('#v-planner'), cls = Object.values(D.classes);
+  const exams = openItems().filter((i) => i.kind === 'exam' || i.kind === 'test');
+  v.innerHTML = `<header class="row sb"><h1>Planner</h1><button class="btn sm ghost" data-act="calendar">📅 Phone calendar</button></header>
+  <div class="sec"><header><h2>Exams & tests</h2><button class="link" data-act="addItem" data-kind="exam">+ Add</button></header>
+  ${exams.length ? `<div class="list">${exams.map((e) => { const plan = Object.values(D.plan).filter((p) => p.itemId === e.id);
+    return `<div class="card exam"><img src="img/exam.webp" alt=""><div><div class="cd">${esc(countdown(e.date))}</div><b>${esc(e.title)}</b><div class="small muted">${esc(course(e.courseId)?.code || '')} · ${esc(fmtDate(e.date))}${e.time ? ' ' + esc(fmtTime(e.time)) : ''}</div>
+    <div class="chips" style="margin-top:8px"><button class="btn sm" data-plan-for="${e.id}">${plan.length ? 'Remake reading plan' : 'Make reading plan'}</button><button class="btn sm line" data-edit-item="${e.id}">Edit</button></div>
+    ${plan.length ? `<p class="note">${plan.filter((p) => p.done).length} of ${plan.length} reading sessions done</p>` : ''}</div></div>`; }).join('')}</div>` : '<p class="muted small">Add a test or exam date to get a countdown and a daily reading plan.</p>'}</div>
+  <div class="sec"><header><h2>Timetable</h2><button class="link" data-act="addClass">+ Class</button></header>
+  ${cls.length ? `<div class="wk">${[1, 2, 3, 4, 5, 6, 0].filter((d) => classesOn(d).length).map((d) => `<div class="wkday"><h3>${DAYS[d]}</h3><div class="card list">${classesOn(d).map((c) => `<div class="cls" style="--c:${clsColor(c)}"><span class="t">${esc(fmtTime(c.start))}</span><div class="bar row sb"><div><b>${esc(clsName(c))}</b><small>${esc(fmtTime(c.start))}–${esc(fmtTime(c.end))}${c.venue ? ' · ' + esc(c.venue) : ''}</small></div><button class="x" data-edit-class="${c.id}" aria-label="Edit class">⋯</button></div></div>`).join('')}</div></div>`).join('')}</div>`
+    : `<div class="banner"><p>No timetable yet.</p><button class="btn sm" data-act="setup">Load my timetable</button></div>`}</div>
+  <div class="sec"><header><h2>All deadlines</h2><button class="link" data-act="addItem">+ Add</button></header>
+  ${openItems().length ? `<div class="list">${openItems().map(itemRow).join('')}</div>` : '<p class="muted small">No open deadlines.</p>'}</div>
+  <div class="sec"><p class="note">Reminders: StudyMate can't send phone notifications by itself. Tap “Phone calendar” to add your classes, deadlines and reading plan to your phone calendar with alerts.</p></div>`;
+}
+async function makePlan(itemId) {
+  const e = D.items[itemId]; if (!e) return;
+  const c = course(e.courseId), n = daysUntil(e.date);
+  for (const p of Object.values(D.plan).filter((p) => p.itemId === itemId)) await remove('plan', p.id);
+  if (n < 1) { toast('The date is today or past'); return; }
+  const topics = topicsOf(c).filter((t) => !t.done).map((t) => t.title), entries = [];
+  if (n === 1) entries.push({ date: today(), text: 'Formulas, summaries and weak topics' });
+  else {
+    const studyDays = Math.max(0, n - 2);
+    if (studyDays > 0) { const list = topics.length ? topics : ['Read your class notes and summaries']; const per = Math.ceil(list.length / studyDays);
+      for (let d = 0; d < studyDays; d++) { const chunk = list.slice(d * per, (d + 1) * per); if (!chunk.length) break; entries.push({ date: addDays(today(), d), text: chunk.join(' · ') }); } }
+    entries.push({ date: addDays(e.date, -2), text: 'Mock test: take a quiz on this course' });
+    entries.push({ date: addDays(e.date, -1), text: 'Final review: formulas, summaries and weak topics' });
+  }
+  let k = 0;
+  for (const en of entries) if (en.date >= today()) await save('plan', { id: uid(), itemId, courseId: e.courseId, date: en.date, text: en.text, done: false, order: k++ });
+  toast(`Reading plan made: ${plural(k, 'session')}`);
+}
+
+/* setup & sample */
+async function setupTimetable() {
+  const keys = Object.keys(COLORS); let nc = 0, nk = 0;
+  for (const [k, code] of MY_COURSES.entries()) if (!findCourse(code)) { await save('courses', { id: uid(), code, title: '', color: keys[k % keys.length], topics: [] }); nc++; }
+  for (const [day, code, start, end, label, also] of MY_CLASSES) {
+    const c = findCourse(code);
+    if (Object.values(D.classes).some((x) => x.courseId === c.id && +x.day === day && x.start === start)) continue;
+    await save('classes', { id: uid(), courseId: c.id, day, start, end, venue: '', label: label || '', also: also ? findCourse(also)?.id || '' : '' }); nk++;
+  }
+  closeSheet(); toast(nc || nk ? `Added ${plural(nc, 'course')} and ${plural(nk, 'class')}` : 'Your courses and timetable are already set up'); go('today');
+}
+async function loadSample() {
+  let c = findCourse('AGE 305') || courses()[0];
+  if (!c) { await setupTimetable(); c = findCourse('AGE 305'); }
+  const T = (t) => ({ id: uid(), title: t, done: false, sample: true });
+  await save('courses', { ...c, topics: [...topicsOf(c), T('Sample: Agricultural extension'), T('Sample: Teaching methods'), T('Sample: Soil and plant nutrition'), T('Sample: Farm records and budgeting')] });
+  const Q = [
+    ['flash', 'Agricultural extension', 'What is agricultural extension?', 'A service that takes research knowledge and better farming practices to farmers through education, so they can improve production and their living standards.'],
+    ['mcq', 'Teaching methods', 'Which teaching method has learners carry out a task with their hands under supervision?', 'Practical (hands-on) method', ['Lecture method', 'Practical (hands-on) method', 'Reading assignment', 'Seminar']],
+    ['mcq', 'Soil and plant nutrition', 'Which soil type holds the most water?', 'Clay', ['Sand', 'Gravel', 'Clay', 'Sandy loam']],
+    ['calc', 'Farm records and budgeting', 'A farmer sells 500 crates of eggs at ₦4,000 per crate. Variable costs are ₦1,250,000. What is the gross margin?', '₦750,000', null, ['Revenue = 500 × ₦4,000 = ₦2,000,000', 'Gross margin = Revenue − Variable costs', '₦2,000,000 − ₦1,250,000 = ₦750,000']],
+    ['flash', 'Teaching methods', 'What is a lesson plan?', "A teacher's written guide for one lesson: the objectives, content, teaching method, materials, and how learning will be checked."],
+    ['mcq', 'Soil and plant nutrition', 'Which nutrient mainly promotes green leafy growth in plants?', 'Nitrogen', ['Nitrogen', 'Phosphorus', 'Potassium', 'Calcium']],
+    ['calc', 'Soil and plant nutrition', 'A crop needs 60 kg of nitrogen per hectare. Urea contains 46% nitrogen. How much urea is needed for 2 hectares?', 'About 261 kg of urea', null, ['Urea per hectare = 60 ÷ 0.46 = 130.4 kg', 'For 2 hectares = 130.4 × 2 = 260.9 kg', 'Answer ≈ 261 kg']],
+    ['mcq', 'Farm records and budgeting', 'Feed conversion ratio (FCR) is calculated as…', 'Feed eaten ÷ weight gained', ['Weight gained ÷ feed eaten', 'Feed eaten ÷ weight gained', 'Feed cost ÷ selling price', 'Number of birds ÷ feed eaten']],
+    ['calc', 'Soil and plant nutrition', 'You plant 200 seeds and 170 germinate. What is the germination percentage?', '85%', null, ['Germination % = (germinated ÷ planted) × 100', '(170 ÷ 200) × 100 = 85%']],
+    ['flash', 'Agricultural extension', 'Name three extension teaching methods.', 'Any three of: farm visits, method demonstrations, result demonstrations, field days, group meetings, radio or TV programmes.']];
+  for (const [type, topic, q, a, options, steps] of Q) await save('cards', { id: uid(), courseId: c.id, type, topic: 'Sample: ' + topic, q, a, options: options || undefined, steps: steps || undefined, box: 1, next: today(), right: 0, wrong: 0, sample: true });
+  await save('items', { id: uid(), courseId: c.id, kind: 'assignment', title: 'Sample assignment (delete me)', date: addDays(today(), 5), time: '', done: false, sample: true });
+  await save('logs', { id: uid(), courseId: c.id, date: today(), topic: 'Sample: Agricultural extension', notes: 'Extension links research and farmers. Methods: farm visits, demonstrations, field days. A good extension agent communicates clearly and earns farmers’ trust.', sample: true });
+  closeSheet(); toast(`Sample added to ${c.code}. Remove it any time in Settings.`);
+}
+async function removeSample() {
+  for (const l of ['cards', 'items', 'mats', 'logs']) for (const x of Object.values(D[l]).filter((x) => x.sample)) await remove(l, x.id);
+  for (const c of courses()) if (topicsOf(c).some((t) => t.sample)) await save('courses', { ...c, topics: topicsOf(c).filter((t) => !t.sample) });
+  closeSheet(); toast('Sample content removed');
+}
+
+/* sheets & forms */
+function openSheet(html, onReady) { $('#sheetBody').innerHTML = html; $('#sheet').classList.add('on'); $('#scrim').classList.add('on'); onReady && onReady($('#sheetBody')); }
+function closeSheet() { $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on'); }
+const head = (t) => `<header><h2>${t}</h2><button class="x" data-close aria-label="Close">×</button></header>`;
+const courseOptions = (sel) => courses().map((c) => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.code)}${c.title ? ' – ' + esc(c.title) : ''}</option>`).join('') || '<option value="">Add a course first</option>';
+const needCourse = () => { if (!courses().length) { toast('Add your courses first'); formCourse(); return true; } return false; };
+
+function addMenu() {
+  openSheet(`${head('Add')}<div class="menu">
+  ${[['addLog', '✎', 'Class note', 'What was taught today'], ['material', '✨', 'Notes → questions', 'Paste, snap or upload material'], ['addItem', '!', 'Deadline', 'Assignment, test or exam'], ['addCard', 'Q', 'Flashcard', 'Your own question and answer'], ['addClass', 'T', 'Class', 'Add to your weekly timetable'], ['addCourse', '+', 'Course', 'A new course']].map(([a, i, t, s]) => `<button data-act="${a}"><span class="i">${i}</span><span><b>${t}</b><small>${s}</small></span></button>`).join('')}</div>`);
+}
+function formCourse(c) {
+  c = c || { id: uid(), code: '', title: '', color: Object.keys(COLORS)[courses().length % 8], topics: [] };
+  openSheet(`${head(D.courses[c.id] ? 'Edit course' : 'New course')}<form class="f"><label>Course code<input name="code" required value="${esc(c.code)}" placeholder="e.g. AGE 305"></label><label>Course title<input name="title" value="${esc(c.title)}" placeholder="Full course title"></label>
+  <label>Colour<select name="color">${Object.keys(COLORS).map((k) => `<option ${k === c.color ? 'selected' : ''}>${k}</option>`).join('')}</select></label><button class="btn">Save</button></form>`, (b) => {
+    $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); const isNew = !D.courses[c.id];
+      await save('courses', { ...c, code: f.get('code').trim().toUpperCase().replace(/\s+/g, ' '), title: f.get('title').trim(), color: f.get('color') }); closeSheet(); toast('Saved'); if (isNew) go('course-' + c.id); };
+  });
+}
+function formClass(x) {
+  if (needCourse()) return;
+  x = x || { id: uid(), courseId: courseView || courses()[0]?.id, day: 1, start: '08:00', end: '10:00', venue: '', label: '' };
+  openSheet(`${head(D.classes[x.id] ? 'Edit class' : 'Add a class')}<form class="f"><label>Course<select name="courseId">${courseOptions(x.courseId)}</select></label>
+  <label>Day<select name="day">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<option value="${d}" ${+x.day === d ? 'selected' : ''}>${DAYS[d]}</option>`).join('')}</select></label>
+  <div class="two"><label>Starts<input type="time" name="start" required value="${esc(x.start)}"></label><label>Ends<input type="time" name="end" required value="${esc(x.end)}"></label></div>
+  <label>Venue (optional)<input name="venue" value="${esc(x.venue || '')}" placeholder="e.g. LT 2"></label><button class="btn">Save</button>${D.classes[x.id] ? '<button type="button" class="btn line" data-del>Delete class</button>' : ''}</form>`, (b) => {
+    $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); await save('classes', { ...x, courseId: f.get('courseId'), day: +f.get('day'), start: f.get('start'), end: f.get('end'), venue: f.get('venue').trim(), label: f.get('courseId') === x.courseId ? x.label || '' : '' }); closeSheet(); toast('Class saved'); };
+    const del = $('[data-del]', b); if (del) del.onclick = async () => { await remove('classes', x.id); closeSheet(); };
+  });
+}
+function formItem(it, kind, cid) {
+  if (needCourse()) return;
+  it = it || { id: uid(), courseId: cid || courseView || courses()[0]?.id, kind: kind || 'assignment', title: '', date: addDays(today(), 7), time: '', done: false };
+  openSheet(`${head(D.items[it.id] ? 'Edit deadline' : 'Add a deadline')}<form class="f"><label>Course<select name="courseId">${courseOptions(it.courseId)}</select></label>
+  <label>Type<select name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === it.kind ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+  <label>Title<input name="title" required value="${esc(it.title)}" placeholder="e.g. Assignment 2 or Mid-semester test"></label>
+  <div class="two"><label>Date<input type="date" name="date" required value="${esc(it.date)}"></label><label>Time (optional)<input type="time" name="time" value="${esc(it.time || '')}"></label></div>
+  <button class="btn">Save</button>${D.items[it.id] ? '<button type="button" class="btn line" data-del>Delete</button>' : ''}</form>`, (b) => {
+    $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target);
+      const saved = await save('items', { ...it, courseId: f.get('courseId'), kind: f.get('kind'), title: f.get('title').trim(), date: f.get('date'), time: f.get('time') });
+      closeSheet(); toast('Saved');
+      if ((saved.kind === 'exam' || saved.kind === 'test') && !Object.values(D.plan).some((p) => p.itemId === saved.id) && daysUntil(saved.date) > 0)
+        setTimeout(() => openSheet(`${head('Make a reading plan?')}<p class="muted">StudyMate will split the unfinished topics of this course into daily reading before the ${esc(KINDS[saved.kind].toLowerCase())}, with a mock test and a final review at the end.</p><button class="btn wide" data-yes>Make reading plan</button>`, (b2) => { $('[data-yes]', b2).onclick = async () => { closeSheet(); await makePlan(saved.id); }; }), 300);
+    };
+    const del = $('[data-del]', b); if (del) del.onclick = async () => { for (const p of Object.values(D.plan).filter((p) => p.itemId === it.id)) await remove('plan', p.id); await remove('items', it.id); closeSheet(); };
+  });
+}
+function formLog(cid) {
+  if (needCourse()) return;
+  cid = cid || courseView || courses()[0]?.id;
+  const topics = topicsOf(course(cid)).filter((t) => !t.done);
+  openSheet(`${head('Class note')}<form class="f"><label>Course<select name="courseId">${courseOptions(cid)}</select></label><label>Date<input type="date" name="date" value="${today()}"></label>
+  <label>Topic taught<input name="topic" required list="tl" placeholder="e.g. Methods of teaching agriculture"><datalist id="tl">${topics.map((t) => `<option value="${esc(t.title)}">`).join('')}</datalist></label>
+  <label>Notes<textarea name="notes" placeholder="Key points, definitions, what the lecturer stressed…"></textarea></label>
+  <label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="mark" checked style="width:22px;min-height:22px"> Add/tick this topic as covered</label>
+  ${sample ? '<label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="mkq" style="width:22px;min-height:22px"> ✨ Also make practice questions from this note</label>' : ''}<button class="btn">Save note</button></form>`, (b) => {
+    $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target), co = f.get('courseId'), topic = f.get('topic').trim(), notes = f.get('notes').trim();
+      const log = await save('logs', { id: uid(), courseId: co, date: f.get('date'), topic, notes });
+      if (f.get('mark')) { const c = course(co); const t = topicsOf(c).find((x) => x.title.toLowerCase() === topic.toLowerCase());
+        await save('courses', { ...c, topics: t ? topicsOf(c).map((x) => (x.id === t.id ? { ...x, done: true } : x)) : [...topicsOf(c), { id: uid(), title: topic, done: true }] }); }
+      closeSheet(); toast('Class note saved');
+      if (f.get('mkq')) questionsFromLog(log.id);
+    };
+  });
+}
+function formTopics(cid) {
+  openSheet(`${head('Add topics')}<form class="f"><label>One topic per line<textarea name="t" required placeholder="Introduction\nMethods of teaching\nFarm records"></textarea></label><button class="btn">Add topics</button></form>`, (b) => {
+    $('form', b).onsubmit = async (e) => { e.preventDefault(); const lines = new FormData(e.target).get('t').split('\n').map((s) => s.replace(/^[\s\-•*\d.)]+/, '').trim()).filter(Boolean);
+      const c = course(cid); await save('courses', { ...c, topics: [...topicsOf(c), ...lines.map((title) => ({ id: uid(), title, done: false }))] }); closeSheet(); toast(`${plural(lines.length, 'topic')} added`); };
+  });
+}
+function formCard(card, cid) {
+  if (needCourse()) return;
+  const isEdit = !!card;
+  card = card || { id: uid(), courseId: cid || lib.c || courseView || courses()[0]?.id, type: 'flash', topic: '', q: '', a: '', box: 1, next: today(), right: 0, wrong: 0 };
+  openSheet(`${head(isEdit ? 'Edit question' : 'Add a flashcard')}<form class="f"><div class="two"><label>Course<select name="courseId">${courseOptions(card.courseId)}</select></label><label>Type<select name="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === card.type ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+  <label>Topic (optional)<input name="topic" value="${esc(card.topic || '')}"></label>
+  <label>Question<textarea name="q" required style="min-height:80px">${esc(card.q)}</textarea></label><label>Answer<textarea name="a" required style="min-height:70px">${esc(card.a)}</textarea></label>
+  <label id="oL">Options, one per line (include the answer exactly)<textarea name="options" style="min-height:90px">${esc((card.options || []).join('\n'))}</textarea></label>
+  <label id="sL">Working steps, one per line (optional)<textarea name="steps" style="min-height:80px">${esc((card.steps || []).join('\n'))}</textarea></label>
+  <button class="btn">${isEdit ? 'Save' : 'Save card'}</button>${isEdit ? '<button type="button" class="btn line" data-del>Delete question</button>' : ''}</form>`, (b) => {
+    const sync = () => { const t = $('[name=type]', b).value; $('#oL', b).hidden = t !== 'mcq'; $('#sL', b).hidden = t !== 'calc'; };
+    $('[name=type]', b).onchange = sync; sync();
+    $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target), type = f.get('type'), a = f.get('a').trim();
+      let options = type === 'mcq' ? f.get('options').split('\n').map((s) => s.trim()).filter(Boolean) : undefined;
+      if (options) { if (!options.includes(a)) options = [...options, a]; if (options.length < 2) { toast('Add at least 2 options'); return; } }
+      const steps = type === 'calc' ? f.get('steps').split('\n').map((s) => s.trim()).filter(Boolean) : undefined;
+      await save('cards', { ...card, id: isEdit ? card.id : uid(), courseId: f.get('courseId'), type, topic: f.get('topic').trim(), q: f.get('q').trim(), a, options, steps });
+      if (isEdit) { closeSheet(); toast('Saved'); } else { e.target.reset(); sync(); toast('Card saved. Add another or close.'); } };
+    const del = $('[data-del]', b); if (del) del.onclick = async () => { await remove('cards', card.id); closeSheet(); toast('Deleted'); };
+  });
+}
+function formQuiz(cid) {
+  if (!cardsOf().length) { pTab = 'quiz'; go('practice'); return toast('No questions yet. Add some first.'); }
+  openSheet(`${head('Start a quiz')}<form class="f"><label>Course<select name="c"><option value="">All courses (${cardsOf().length})</option>${courses().map((c) => { const n = cardsOf(c.id).length; return `<option value="${c.id}" ${c.id === cid ? 'selected' : ''} ${n ? '' : 'disabled'}>${esc(c.code)} (${n})</option>`; }).join('')}</select></label>
+  <div class="two"><label>Questions<select name="n"><option>10</option><option selected>20</option><option>30</option></select></label><label>Timer<select name="m"><option value="0">No timer</option><option value="5">5 min</option><option value="10" selected>10 min</option><option value="20">20 min</option><option value="30">30 min</option></select></label></div>
+  <button class="btn">Start quiz</button><p class="note">Missed questions go to Review so they come back until you get them.</p></form>`, (b) => {
+    $('form', b).onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target); closeSheet(); startSession({ mode: 'quiz', courseId: f.get('c'), count: +f.get('n'), minutes: +f.get('m') }); };
+  });
+}
+function formSettings() {
+  const s = settings();
+  openSheet(`${head('Settings')}<form class="f"><label>Your first name<input name="name" value="${esc(s.name || '')}"></label><label>Usual reading time (for calendar)<input type="time" name="readAt" value="${esc(s.readAt || '19:00')}"></label><button class="btn">Save</button></form>
+  <div class="list sec" style="margin-top:20px"><button class="btn ghost" data-act="setup">Load my 2026/2027 courses & timetable</button><button class="btn ghost" data-act="loadSample">Load sample questions (AGE 305)</button>${hasSample() ? '<button class="btn line" data-act="removeSample">Remove sample content</button>' : ''}</div>
+  <div class="card sec"><div class="row sb"><div><b>Signed in as ${esc(username)}</b><div class="small muted">Your data is private to your account and syncs to any phone you sign in on.</div></div></div>
+  ${aiInfo ? `<p class="small muted" style="margin:10px 0 0">AI today: ${aiInfo.used || 0} of ${aiInfo.limit} requests used${lastProvider ? ` · last answer from ${lastProvider === 'claude' ? 'Claude (backup)' : 'free AI'}` : ''}.${aiInfo.claude ? ' Photos are supported.' : ' Photo reading is off (no Claude key).'}</p>` : ''}
+  <button class="btn line wide" style="margin-top:12px" data-signout>Sign out</button></div>`, (b) => {
+    $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); await save('settings', { ...s, id: 'main', name: f.get('name').trim(), readAt: f.get('readAt') }); closeSheet(); toast('Saved'); };
+  });
+}
+
+/* AI: material, questions, explain */
+let pdfReady = null;
+const loadScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load the PDF reader')); document.head.appendChild(s); });
+async function pdfText(file, onProg) {
+  pdfReady ||= (async () => { const v = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/'; await loadScript(v + 'pdf.worker.min.js'); await loadScript(v + 'pdf.min.js'); })();
+  await pdfReady;
+  const doc = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  let out = '';
+  for (let p = 1; p <= Math.min(doc.numPages, 40) && out.length < 30000; p++) { onProg && onProg(`Reading page ${p} of ${doc.numPages}…`); const tc = await (await doc.getPage(p)).getTextContent(); out += tc.items.map((i) => i.str).join(' ') + '\n'; }
+  return out.trim();
+}
+async function shrinkImage(file) {
+  const img = await createImageBitmap(file); const s = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+}
+async function saveQuestions(cid, qs) {
+  let n = 0;
+  for (const q of (qs || []).filter((q) => q && q.q && q.a).slice(0, 30)) {
+    const type = ['flash', 'mcq', 'calc'].includes(q.type) ? q.type : 'flash';
+    let options = type === 'mcq' && Array.isArray(q.options) ? q.options.map(String).slice(0, 5) : undefined;
+    if (options && !options.includes(String(q.a))) options = shuffle([...options.slice(0, 3), String(q.a)]);
+    await save('cards', { id: uid(), courseId: cid, topic: String(q.topic || '').slice(0, 80), type: options ? 'mcq' : type === 'mcq' ? 'flash' : type, q: String(q.q), a: String(q.a), options, steps: Array.isArray(q.steps) && q.steps.length ? q.steps.map(String).slice(0, 10) : undefined, box: 1, next: today(), right: 0, wrong: 0 });
+    n++;
+  }
+  return n;
+}
+const QSPEC = `"questions":[{"type":"flash|mcq|calc","topic":"short topic name","q":"question","a":"correct answer","options":["4 options for mcq, one exactly equal to a"],"steps":["worked steps, for calc only"]}]`;
+const aiErr = (err) => err?.message || 'Something went wrong. Try again.';
+function formMaterial(cid, outlineOnly) {
+  if (needCourse()) return;
+  cid = cid || courseView || aiCourse || courses()[0]?.id;
+  if (!sample) { openSheet(`${head('Notes → questions')}<p>AI isn't available in this view. You can still send your notes to Claude in chat, then add the questions here as flashcards.</p>`); return; }
+  openSheet(`${head(outlineOnly ? 'Topics from your outline' : 'Notes → summary & questions')}<form class="f"><label>Course<select name="courseId">${courseOptions(cid)}</select></label>
+  <label>${outlineOnly ? 'Paste the course outline' : 'Paste notes or text'}<textarea name="text" placeholder="${outlineOnly ? 'Paste the outline here…' : 'Paste lecture notes, a handout or past questions here…'}"></textarea></label>
+  <label>…or add ${sampleImages ? 'a photo or ' : ''}a PDF<input type="file" name="file" accept="${sampleImages ? 'image/*,' : ''}application/pdf"></label>
+  ${outlineOnly ? '' : '<label>How many questions<select name="n"><option>8</option><option selected>12</option><option>20</option></select></label>'}
+  <button class="btn" id="go">✨ ${outlineOnly ? 'Get topics' : 'Make summary & questions'}</button><p class="note" id="st">StudyMate uses only what you give it. Check the answers against your notes.</p></form>`, (b) => {
+    $('form', b).onsubmit = async (e) => {
+      e.preventDefault(); const f = new FormData(e.target), file = f.get('file'), btn = $('#go', b), st = $('#st', b);
+      let text = f.get('text').trim(); const images = [];
+      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Working…';
+      try {
+        if (file && file.size) {
+          if (file.type === 'application/pdf') { text += '\n' + (await pdfText(file, (m) => (st.textContent = m))); if (text.trim().length < 40) throw new Error('This PDF has no readable text (it may be scanned). Try a photo instead.'); }
+          else if (sampleImages) images.push(await shrinkImage(file));
+        }
+        if (!text && !images.length) throw new Error('Paste some text or add a file first.');
+        const c = course(f.get('courseId')), ctx = `Course: ${c.code}${c.title ? ' – ' + c.title : ''} (Agricultural Education).`;
+        st.textContent = 'Thinking…';
+        if (outlineOnly) {
+          const r = await sample.json(`${ctx} Extract the list of topics a student must study from this course outline${images.length ? ' (in the photo)' : ''}. Return JSON {"topics":["..."]} with short topic titles in order, no numbering, at most 30.\n\nOUTLINE:\n${text.slice(0, 20000)}`, { images: images.length ? images : undefined });
+          const topics = (r?.topics || []).map((t) => String(t).trim()).filter(Boolean).slice(0, 30);
+          if (!topics.length) throw new Error('No topics found. Try pasting the outline text.');
+          await save('courses', { ...c, topics: [...topicsOf(c), ...topics.map((title) => ({ id: uid(), title, done: false }))] });
+          closeSheet(); toast(`${plural(topics.length, 'topic')} added`); go('course-' + c.id); return;
+        }
+        const n = +f.get('n') || 12;
+        const r = await sample.json(`${ctx} You are a careful study assistant for a university student. Using ONLY the material below${images.length ? ' and in the photo' : ''}, return JSON:
+{"title":"short title for this material","summary":"plain-English summary, at most 150 words","topics":["topic names covered"],"formulas":[{"name":"","formula":"","meaning":"what the symbols mean"}],${QSPEC}}
+Write ${n} questions mixing flashcards and multiple choice; add calc questions with step-by-step working only if the material has calculations. Formulas only if the material has them. Do not invent facts that are not in the material.
+
+MATERIAL:
+${text.slice(0, 24000)}`, { images: images.length ? images : undefined, modelTier: 'default' });
+        await save('mats', { id: uid(), courseId: c.id, title: String(r?.title || 'Notes').slice(0, 80), summary: String(r?.summary || '').slice(0, 1500), formulas: (r?.formulas || []).filter((x) => x && x.formula).slice(0, 20).map((x) => ({ name: String(x.name || ''), formula: String(x.formula), meaning: String(x.meaning || '') })) });
+        const k = await saveQuestions(c.id, r?.questions);
+        if (!topicsOf(course(c.id)).length) { const nt = (r?.topics || []).map((t) => String(t).trim()).filter(Boolean).slice(0, 15); if (nt.length) await save('courses', { ...course(c.id), topics: nt.map((title) => ({ id: uid(), title, done: false })) }); }
+        closeSheet(); toast(`Summary saved and ${plural(k, 'question')} added`); go('course-' + c.id);
+      } catch (err) { st.textContent = aiErr(err); btn.disabled = false; btn.textContent = '✨ Try again'; }
+    };
+  });
+}
+function formAIQuestions(cid) {
+  if (needCourse()) return;
+  if (!sample) return formMaterial(cid);
+  cid = cid || lib.c || aiCourse || courseView || courses()[0]?.id;
+  const topicList = (id) => topicsOf(course(id)).map((t) => `<option value="${esc(t.title)}">`).join('');
+  openSheet(`${head('AI: make questions')}<form class="f"><label>Course<select name="c">${courseOptions(cid)}</select></label>
+  <label>Topic<input name="t" list="aqt" required placeholder="e.g. Methods of teaching agriculture"><datalist id="aqt">${topicList(cid)}</datalist></label>
+  <div class="two"><label>How many<select name="n"><option>5</option><option selected>10</option><option>15</option></select></label><label>Type<select name="ty"><option value="mix">Mixed</option><option value="mcq">Multiple choice</option><option value="flash">Flashcards</option><option value="calc">Calculations</option></select></label></div>
+  <button class="btn" id="go">✨ Make questions</button><p class="note" id="st">Uses your class notes for this course when it has them. Check answers against your lecture notes.</p></form>`, (b) => {
+    $('[name=c]', b).onchange = (e) => { $('#aqt', b).innerHTML = topicList(e.target.value); };
+    $('form', b).onsubmit = async (e) => {
+      e.preventDefault(); const f = new FormData(e.target), btn = $('#go', b), st = $('#st', b), c = course(f.get('c')), topic = f.get('t').trim(), n = +f.get('n'), ty = f.get('ty');
+      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Making questions…';
+      try {
+        const notes = Object.values(D.logs).filter((l) => l.courseId === c.id).map((l) => `${l.topic}: ${l.notes || ''}`).join('\n').slice(0, 12000);
+        const r = await sample.json(`Make ${n} practice questions for a 300-level Agricultural Education student. Course: ${c.code}${c.title ? ' – ' + c.title : ''}. Topic: ${topic}. Type: ${ty === 'mix' ? 'a mix of flashcards and multiple choice (and calculations only if the topic involves numbers)' : TYPES[ty]}. ${notes ? "Base them mainly on the student's class notes below where relevant." : 'Use standard university-level content for this topic.'} Return JSON {${QSPEC}} with "topic" set to "${topic.replace(/"/g, '')}".${notes ? '\n\nCLASS NOTES:\n' + notes : ''}`, { modelTier: 'default' });
+        const k = await saveQuestions(c.id, r?.questions);
+        if (!k) throw new Error('No questions came back. Try again.');
+        closeSheet(); toast(`${plural(k, 'question')} saved to ${c.code}`); lib = { c: c.id, t: '', q: '' }; pTab = 'cards'; session = null; go('practice');
+      } catch (err) { st.textContent = aiErr(err); btn.disabled = false; btn.textContent = '✨ Try again'; }
+    };
+  });
+}
+async function questionsFromLog(logId) {
+  const l = D.logs[logId]; if (!l || !sample) return;
+  if ((l.notes || '').trim().length < 30) { toast('This note is too short to make questions from'); return; }
+  toast('✨ Making questions from your note…');
+  try {
+    const c = course(l.courseId);
+    const r = await sample.json(`Course: ${c.code}. Using ONLY this class note, write 6 practice questions for a university student. Return JSON {${QSPEC}} with topic "${l.topic.replace(/"/g, '')}". Do not invent facts.\n\nNOTE (${l.topic}):\n${l.notes.slice(0, 8000)}`);
+    const k = await saveQuestions(c.id, r?.questions); toast(`${plural(k, 'question')} added to ${c.code}`);
+  } catch (err) { toast(aiErr(err)); }
+}
+async function explain(cardId) {
+  const c = D.cards[cardId], box = $('#ex-' + cardId); if (!c || !sample || !box) return;
+  box.innerHTML = '<div class="ans"><span class="spin"></span> Explaining…</div>';
+  try { await sample(`Explain this answer simply for a university Agricultural Education student, in under 120 words${c.type === 'calc' ? ', showing the working step by step' : ''}. Plain text, no headings. Question: ${c.q}\nCorrect answer: ${c.a}`, { onText: ({ text }) => { box.firstChild.innerHTML = md(text); }, cache: true }); }
+  catch (e) { box.firstChild.textContent = aiErr(e); }
+}
+function formExplainTopic() {
+  if (needCourse()) return;
+  openSheet(`${head('Explain a topic')}<form class="f"><label>Course<select name="c">${courseOptions(aiCourse || courseView)}</select></label><label>Topic<input name="t" required placeholder="e.g. Diffusion of innovations"></label><button class="btn">Explain it</button></form>`, (b) => {
+    $('form', b).onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target), c = course(f.get('c')); askAI(`Explain "${f.get('t').trim()}" for ${c.code} simply, with a real farm or classroom example, then give me 2 quick check questions.`, c.id); };
+  });
+}
+
+/* phone calendar (.ics) */
+async function exportCalendar() {
+  const icsD = (d, t) => d.replace(/-/g, '') + (t ? 'T' + t.replace(':', '') + '00' : '');
+  const clean = (s) => String(s).replace(/[,;\\\n]/g, ' ');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//StudyMate//EN', 'CALSCALE:GREGORIAN'];
+  const ev = (o) => { L.push('BEGIN:VEVENT', `UID:${o.uid}@studymate`, `DTSTAMP:${icsD(today(), '00:00')}`, o.allDay ? `DTSTART;VALUE=DATE:${icsD(o.date)}` : `DTSTART:${icsD(o.date, o.start)}`, o.allDay ? `DTEND;VALUE=DATE:${icsD(addDays(o.date, 1))}` : `DTEND:${icsD(o.date, o.end)}`, `SUMMARY:${clean(o.title)}`); if (o.rrule) L.push(o.rrule); for (const a of o.alarms) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${clean(o.title)}`, `TRIGGER:${a}`, 'END:VALARM'); L.push('END:VEVENT'); };
+  const BYDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  for (const c of Object.values(D.classes)) { let d = today(); while (parseD(d).getDay() !== +c.day) d = addDays(d, 1); ev({ uid: 'c' + c.id, date: d, start: c.start, end: c.end, title: `${clsName(c)} class${c.venue ? ' (' + c.venue + ')' : ''}`, rrule: `RRULE:FREQ=WEEKLY;BYDAY=${BYDAY[+c.day]}`, alarms: ['-PT15M'] }); }
+  for (const i of openItems()) { const t = `${KINDS[i.kind] || 'Due'}: ${i.title} (${course(i.courseId)?.code || ''})`; if (i.time) { const [h, m] = i.time.split(':').map(Number); ev({ uid: 'i' + i.id, date: i.date, start: i.time, end: `${pad(Math.min(23, h + 1))}:${pad(m)}`, title: t, alarms: ['-P1D', '-PT2H'] }); } else ev({ uid: 'i' + i.id, date: i.date, allDay: true, title: t, alarms: ['-P1D'] }); }
+  const at = settings().readAt || '19:00'; const [rh, rm] = at.split(':').map(Number);
+  for (const p of Object.values(D.plan).filter((p) => !p.done && p.date >= today())) ev({ uid: 'p' + p.id, date: p.date, start: at, end: `${pad(Math.min(23, rh + 1))}:${pad(rm)}`, title: `Read: ${course(p.courseId)?.code || ''} ${p.text}`.slice(0, 120), alarms: ['-PT10M'] });
+  L.push('END:VCALENDAR');
+  try { const url = URL.createObjectURL(new Blob([L.join('\r\n')], { type: 'text/calendar' })); const a = document.createElement('a'); a.href = url; a.download = 'StudyMate-calendar.ics'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); toast('Calendar file downloaded. Open it to add the events.'); }
+  catch (e) { toast('The calendar file was not saved.'); }
+}
+
+/* events */
+const ACTS = {
+  addCourse: () => formCourse(), addClass: () => formClass(), addItem: (d) => formItem(null, d.kind, d.c), addLog: (d) => formLog(d.c), addCard: (d) => formCard(null, d.c),
+  material: (d) => formMaterial(d.c), outline: (d) => formMaterial(d.c, true), topics: (d) => formTopics(d.c), calendar: exportCalendar, aiq: (d) => formAIQuestions(d.c),
+  quiz: (d) => formQuiz(d.c), review: (d) => startSession({ mode: 'review', courseId: d.c, count: 30 }),
+  flash: (d) => { lib = { c: d.c || '', t: '', q: '' }; pTab = 'cards'; session = null; go('practice'); },
+  setup: () => setupTimetable(), loadSample: () => loadSample(), removeSample: () => removeSample(), explainTopic: () => formExplainTopic(),
+  studyPlan: () => askAI('Look at my deadlines, topics not yet covered and weak spots. What should I study today and for how long? Give me a short plan.', ''),
+};
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('button,[data-reveal],[data-close]'); if (!t) return;
+  const d = t.dataset;
+  if ('close' in d) return closeSheet();
+  if (d.go) { if (session && (session.done || d.go !== 'practice')) { clearInterval(timerInt); session = null; } return go(d.go); }
+  if (d.ptab) { pTab = d.ptab; return render(true); }
+  if (d.aitab) { aiTab = d.aitab; return render(true); }
+  if (d.day) { selDay = d.day; return renderToday(); }
+  if (d.course) return go('course-' + d.course);
+  if (d.act) { const f = ACTS[d.act]; if (!f) return; const wasOpen = $('#sheet').classList.contains('on'); if (wasOpen) closeSheet(); setTimeout(() => f(d), wasOpen ? 260 : 0); return; }
+  if (d.sugg) return aiPending ? null : sendChat(d.sugg);
+  if (d.ask !== undefined) { aiTab = 'chat'; aiCourse = d.ask; return go('ai'); }
+  if (d.explain) return explain(d.explain);
+  if (d.item) { const i = D.items[d.item]; if (!i.done) toast('Done! Nice work.'); return save('items', { ...i, done: !i.done }); }
+  if (d.plan) { const p = D.plan[d.plan]; return save('plan', { ...p, done: !p.done }); }
+  if (d.topic) { const c = course(courseView); return save('courses', { ...c, topics: topicsOf(c).map((x) => (x.id === d.topic ? { ...x, done: !x.done } : x)) }); }
+  if (d.delTopic) { const c = course(courseView); return save('courses', { ...c, topics: topicsOf(c).filter((x) => x.id !== d.delTopic) }); }
+  if (d.delLog) return remove('logs', d.delLog);
+  if (d.qLog) return sample ? questionsFromLog(d.qLog) : toast('AI is not available in this view');
+  if (d.delMat) return remove('mats', d.delMat);
+  if (d.editItem) return formItem(D.items[d.editItem]);
+  if (d.editClass) return formClass(D.classes[d.editClass]);
+  if (d.editCourse) return formCourse(course(d.editCourse));
+  if (d.editCard) return formCard(D.cards[d.editCard]);
+  if (d.delCourse) {
+    const c = course(d.delCourse);
+    return openSheet(`${head('Delete ' + esc(c.code) + '?')}<p class="muted">This deletes the course with its class notes, questions, quizzes, classes and deadlines. It can't be undone.</p><button class="btn red wide" data-yes>Delete course</button>`, (b) => {
+      $('[data-yes]', b).onclick = async () => { closeSheet(); for (const l of ['logs', 'cards', 'classes', 'items', 'plan', 'mats', 'quizzes']) for (const x of Object.values(D[l]).filter((x) => x.courseId === c.id)) await remove(l, x.id); await remove('courses', c.id); go('courses'); toast('Course deleted'); };
+    });
+  }
+  if (d.planFor) return makePlan(d.planFor);
+  if (!session) return;
+  if ('end' in d) { clearInterval(timerInt); if (!session.done && session.mode === 'quiz' && session.right + session.wrong > 0) return finishSession(); session = null; return render(true); }
+  if ('again' in d) { const c = session.courseId; session = null; render(true); return formQuiz(c); }
+  if ('reveal' in d) { session.revealed = session.mode === 'flip' ? !session.revealed : true; return renderSession(); }
+  if ('prev' in d) { session.i = Math.max(0, session.i - 1); session.revealed = false; return renderSession(); }
+  if ('skip' in d) { session.i++; session.revealed = false; return session.i >= session.queue.length ? finishSession() : renderSession(); }
+  if (d.opt !== undefined) { session.revealed = true; session.picked = +d.opt; return renderSession(); }
+  if (d.next !== undefined) return grade(d.next === '1');
+});
+$('#addBtn').onclick = addMenu;
+$('#gear').onclick = formSettings;
+$('#scrim').onclick = closeSheet;
+addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+setInterval(() => { if (route === 'today' && !$('#sheet').classList.contains('on')) render(); }, 60000);
+
+$('#sheetBody').addEventListener('click', (e) => { if (e.target.closest('[data-signout]')) signOut(); });
+if (token) startApp(); else showLogin();
+}
+</script>
+</body>
+</html>
