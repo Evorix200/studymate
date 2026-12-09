@@ -735,11 +735,11 @@ async function indexFile(f, file) {
     const text = (await extractText(file)).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
     await save('filetext', { id: f.id, name: f.name, course: f.course, text: text.slice(0, 120000), scanned: text.length < 40 });
     return true;
-  } catch (e) { console.log('index', e.message); return false; }
+  } catch (e) { const msg = String(e?.message || e || 'unknown error').slice(0, 140); await save('filetext', { id: f.id, name: f.name, course: f.course, text: '', error: msg, tries: ((D.filetext[f.id]?.tries) || 0) + 1 }); toast(`Couldn't read ${f.name}: ${msg}`); return false; }
 }
 async function ensureIndexed(cid, status) {
   const c = course(cid);
-  const todo = FILES.filter((f) => canRead(f) && !D.filetext[f.id] && (!c || norm(f.course) === norm(c.code))).slice(0, 6);
+  const todo = FILES.filter((f) => canRead(f) && (!D.filetext[f.id] || (D.filetext[f.id].error && (D.filetext[f.id].tries || 0) < 3)) && (!c || norm(f.course) === norm(c.code))).slice(0, 6);
   for (const [i, f] of todo.entries()) { status && status(`📄 Reading your files (${i + 1}/${todo.length}): ${f.name}`); await indexFile(f); }
 }
 function fileContext(cid, question, extra) {
@@ -749,14 +749,14 @@ function fileContext(cid, question, extra) {
   const q = new Set(words(question));
   const chunks = [];
   for (const d of docs) {
-    if (d.scanned || !d.text) continue;
+    if (d.scanned || d.error || !d.text) continue;
     const parts = d.text.match(/[\s\S]{1,1400}(?=\s|$)/g) || [];
     parts.forEach((t, i) => { const w = words(t); let score = 0; for (const x of w) if (q.has(x)) score++; chunks.push({ name: d.name, i, t, score: score + (i === 0 ? 0.5 : 0) + (d.attached ? 3 : 0) }); });
   }
   chunks.sort((a, b) => b.score - a.score || a.i - b.i);
   let out = '', used = 0;
   for (const ch of chunks) { if (used + ch.t.length > 10000) break; out += `\n[From "${ch.name}", part ${ch.i + 1}]\n${ch.t.trim()}\n`; used += ch.t.length; }
-  const list = docs.map((d) => `- ${d.name}${d.course ? ' (' + d.course + ')' : ''}${d.scanned ? ' — scanned, no readable text' : ''}`).join('\n');
+  const list = docs.map((d) => `- ${d.name}${d.course ? ' (' + d.course + ')' : ''}${d.error ? ' — could not be read (' + d.error + ')' : d.scanned ? ' — scanned, no readable text' : ''}`).join('\n');
   return `\n\nFILES THE STUDENT UPLOADED:\n${list}${out ? '\n\nRELEVANT TEXT FROM THESE FILES (use it to answer; mention the file name):' + out : ''}`;
 }
 function aiContext(cid) {
@@ -1250,7 +1250,7 @@ function filesSection(c) {
   if (meInfo && !meInfo.files) return `<div class="sec"><header><h2>Files</h2></header><p class="muted small">File storage isn't switched on yet. ${meInfo.owner ? 'In Cloudflare, add an R2 bucket binding named FILES, then redeploy.' : 'Ask the app owner to switch it on.'}</p></div>`;
   const list = FILES.filter((f) => norm(f.course) === norm(c.code));
   const icon = (t) => (/pdf/.test(t) ? '📄' : /^image\//.test(t) ? '🖼' : /presentation|powerpoint/.test(t) ? '📊' : /word|document/.test(t) ? '📝' : '📎');
-  return `<div class="sec"><header><h2>Files</h2><button class="btn sm" data-upload="${c.id}">+ Upload</button></header>${list.length ? `<div class="list">${list.map((f) => `<div class="card row" style="gap:8px"><span style="font-size:24px">${icon(f.type)}</span><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</b><small class="muted">${fmtSize(f.size)} · ${f.mine ? (f.shared ? '👥 shared with class' : 'only you') : '👥 from @' + esc(f.username)}${D.filetext[f.id] ? (D.filetext[f.id].scanned ? ' · ⚠️ scanned' : ' · 🤖 AI can read') : ''}</small></div><button class="btn sm ghost" data-openfile="${f.id}">📖 Read</button>${sample && /pdf|image|text/.test(f.type) ? `<button class="x" data-qfile="${f.id}" title="Make questions" aria-label="Make questions from this file">✨</button>` : ''}${f.mine || meInfo?.owner ? `<button class="x" data-filemenu="${f.id}" aria-label="File options">⋯</button>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Keep PDFs, slides, photos and past questions here. Tick “share” to give them to the whole class. Tap ✨ on a file to turn it into a summary and questions.</p>'}</div>`;
+  return `<div class="sec"><header><h2>Files</h2><button class="btn sm" data-upload="${c.id}">+ Upload</button></header>${list.length ? `<div class="list">${list.map((f) => `<div class="card row" style="gap:8px"><span style="font-size:24px">${icon(f.type)}</span><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</b><small class="muted">${fmtSize(f.size)} · ${f.mine ? (f.shared ? '👥 shared with class' : 'only you') : '👥 from @' + esc(f.username)}${D.filetext[f.id] ? (D.filetext[f.id].error ? ` · ⚠️ couldn't read: ${esc(D.filetext[f.id].error)}` : D.filetext[f.id].scanned ? ' · ⚠️ scanned' : ' · 🤖 AI can read') : canRead(f) ? ` · <button class="link" data-indexfile="${f.id}" style="padding:0;min-height:0;font-size:inherit">let AI read it</button>` : ''}</small></div><button class="btn sm ghost" data-openfile="${f.id}">📖 Read</button>${sample && /pdf|image|text/.test(f.type) ? `<button class="x" data-qfile="${f.id}" title="Make questions" aria-label="Make questions from this file">✨</button>` : ''}${f.mine || meInfo?.owner ? `<button class="x" data-filemenu="${f.id}" aria-label="File options">⋯</button>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Keep PDFs, slides, photos and past questions here. Tick “share” to give them to the whole class. Tap ✨ on a file to turn it into a summary and questions.</p>'}</div>`;
 }
 function uploadFile(file, code, shared, onProg) {
   return new Promise((res, rej) => {
@@ -1516,6 +1516,7 @@ document.addEventListener('click', async (e) => {
   if ('hidetip' in d) { const st = settings(); return save('settings', { ...st, id: 'main', hideTitleTip: true }); }
   if (d.upload) return formUpload(d.upload);
   if (d.openfile) return openReader(d.openfile);
+  if (d.indexfile) { const f = FILES.find((x) => x.id === d.indexfile); if (!f) return; toast('Reading ' + f.name + '…'); const ok = await indexFile(f); if (ok) toast(D.filetext[f.id]?.scanned ? 'That file is scanned: no text inside' : 'Done. The AI tutor can read it now.'); return; }
   if (d.qfile) return questionsFromFile(d.qfile);
   if (d.filemenu) return fileMenu(d.filemenu);
   if (d.fileshare) { const f = FILES.find((x) => x.id === d.fileshare); try { await api('files/' + f.id, { method: 'PATCH', body: JSON.stringify({ shared: !f.shared }) }); toast(f.shared ? 'No longer shared' : 'Shared with the class'); closeSheet(); loadFiles(); } catch (e) { toast(e.message); } return; }
