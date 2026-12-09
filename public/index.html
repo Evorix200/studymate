@@ -220,7 +220,7 @@ const MY_COURSES = ['AGE 301', 'AGE 303', 'AGE 305', 'AGE 307', 'AGE 309', 'UIL 
 const MY_CLASSES = [[1, 'AGE 305', '12:00', '14:00'], [1, 'UIL AGE 301', '13:00', '17:00', 'UIL AGE 301 & 303', 'UIL AGE 303'], [2, 'AGE 301', '10:00', '12:00'], [2, 'AGE 303', '12:00', '14:00'], [2, 'UIL AGE 305', '14:00', '16:00'], [4, 'AGE 307', '12:00', '14:00'], [4, 'AGE 309', '14:00', '16:00']];
 
 /* storage: your account on the StudyMate server, with an offline copy on this phone */
-const LISTS = ['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats', 'reminders'];
+const LISTS = ['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats', 'reminders', 'filetext'];
 const D = Object.fromEntries(LISTS.map((l) => [l, {}]));
 let mode = 'loading', sample = null, sampleImages = false, aiInfo = null, lastProvider = '';
 let token = null, username = '';
@@ -689,12 +689,12 @@ function renderAI(force) {
     }
     v.innerHTML = segs + `<div class="row" style="margin-top:6px"><select id="aiC" aria-label="Course" style="flex:1;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card)"><option value="">All my courses</option>${courses().map((c) => `<option value="${c.id}" ${aiCourse === c.id ? 'selected' : ''}>${esc(c.code)}</option>`).join('')}</select><button class="btn sm line" id="aiHist">History</button><button class="btn sm" id="aiClear">+ New</button></div>
     <div class="msgs" id="msgs" aria-live="polite"></div>
-    <form class="composer" id="aiF"><button type="button" class="iconbtn" id="aiPic" aria-label="Attach a photo" ${sampleImages ? '' : 'hidden'}>📷</button><input type="file" id="aiFile" accept="image/*" hidden><textarea id="aiT" rows="1" placeholder="Ask your tutor…"></textarea><button class="btn" id="aiSend" aria-label="Send">➤</button></form>`;
+    <form class="composer" id="aiF"><button type="button" class="iconbtn" id="aiPic" aria-label="Attach a PDF or photo">📎</button><input type="file" id="aiFile" accept="application/pdf,text/plain${sampleImages ? ',image/*' : ''}" hidden><textarea id="aiT" rows="1" placeholder="Ask your tutor…"></textarea><button class="btn" id="aiSend" aria-label="Send">➤</button></form>`;
     $('#aiC').onchange = (e) => { aiCourse = e.target.value; const cur = D.chats[chatKey()]; if (cur && (cur.courseId || '') !== aiCourse) setChat(null); render(true); };
     $('#aiClear').onclick = () => { if (aiPending) return toast('Wait for the answer first'); setChat(null); renderMsgs(); toast('New chat. Your old chat is saved in History.'); };
     $('#aiHist').onclick = openHistory;
     $('#aiPic').onclick = () => $('#aiFile').click();
-    $('#aiFile').onchange = (e) => { aiImage = e.target.files[0] || null; $('#aiPic').classList.toggle('on', !!aiImage); if (aiImage) toast('Photo attached. Now type your question.'); };
+    $('#aiFile').onchange = (e) => { aiImage = e.target.files[0] || null; $('#aiPic').classList.toggle('on', !!aiImage); if (aiImage) toast(/^image\//.test(aiImage.type) ? 'Photo attached. Now type your question.' : `“${aiImage.name}” attached. Now type your question.`); };
     const ta = $('#aiT'); ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
     ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer:fine)').matches) { e.preventDefault(); $('#aiF').requestSubmit(); } };
     $('#aiF').onsubmit = (e) => { e.preventDefault(); const t = ta.value.trim(); if (!t || aiPending) return; ta.value = ''; ta.style.height = ''; sendChat(t); };
@@ -710,6 +710,44 @@ function renderMsgs() {
     : `<div class="empty"><p>Hi${settings().name ? ' ' + esc(settings().name) : ''}! I'm your study tutor. I know your courses, class notes and deadlines. I can explain topics, quiz you, and save questions or deadlines for you.</p></div><div class="sugg">${sugg.map((x) => `<button data-sugg="${esc(x)}">${esc(x)}</button>`).join('')}</div>`)
     + (aiPending && aiPending.key === chatKey() ? `<div class="msg a" id="pend">${aiPending.text ? md(aiPending.text) : '<span class="spin"></span>'}</div>` : '');
   if (msgs.length || aiPending) requestAnimationFrame(() => box.lastElementChild?.scrollIntoView({ block: 'end' }));
+}
+/* ---------- files the AI can read ---------- */
+const STOP = new Set('the and for with that this what from have your about into which when where there their them they will would could should does how why who are was were been being than then also just only some more most very can you our not but all any each other such use used using give make made tell explain please start'.split(' '));
+const words = (s) => (String(s).toLowerCase().match(/[a-z0-9]{4,}/g) || []).filter((w) => !STOP.has(w));
+const canRead = (f) => /pdf|^text\//.test(f.type || '') || /\.(txt|md|csv)$/i.test(f.name || '');
+async function extractText(file, onProg) {
+  if ((file.type || '').includes('pdf') || /\.pdf$/i.test(file.name)) return pdfText(file, onProg, 80, 120000);
+  return (await file.text()).slice(0, 120000);
+}
+async function indexFile(f, file) {
+  try {
+    file ||= await fetchFile(f.id);
+    const text = (await extractText(file)).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    await save('filetext', { id: f.id, name: f.name, course: f.course, text: text.slice(0, 120000), scanned: text.length < 40 });
+    return true;
+  } catch (e) { console.log('index', e.message); return false; }
+}
+async function ensureIndexed(cid, status) {
+  const c = course(cid);
+  const todo = FILES.filter((f) => canRead(f) && !D.filetext[f.id] && (!c || norm(f.course) === norm(c.code))).slice(0, 6);
+  for (const [i, f] of todo.entries()) { status && status(`📄 Reading your files (${i + 1}/${todo.length}): ${f.name}`); await indexFile(f); }
+}
+function fileContext(cid, question, extra) {
+  const c = course(cid);
+  const docs = [...Object.values(D.filetext).filter((d) => !c || norm(d.course) === norm(c.code)), ...(extra || [])];
+  if (!docs.length) return '';
+  const q = new Set(words(question));
+  const chunks = [];
+  for (const d of docs) {
+    if (d.scanned || !d.text) continue;
+    const parts = d.text.match(/[\s\S]{1,1400}(?=\s|$)/g) || [];
+    parts.forEach((t, i) => { const w = words(t); let score = 0; for (const x of w) if (q.has(x)) score++; chunks.push({ name: d.name, i, t, score: score + (i === 0 ? 0.5 : 0) + (d.attached ? 3 : 0) }); });
+  }
+  chunks.sort((a, b) => b.score - a.score || a.i - b.i);
+  let out = '', used = 0;
+  for (const ch of chunks) { if (used + ch.t.length > 10000) break; out += `\n[From "${ch.name}", part ${ch.i + 1}]\n${ch.t.trim()}\n`; used += ch.t.length; }
+  const list = docs.map((d) => `- ${d.name}${d.course ? ' (' + d.course + ')' : ''}${d.scanned ? ' — scanned, no readable text' : ''}`).join('\n');
+  return `\n\nFILES THE STUDENT UPLOADED:\n${list}${out ? '\n\nRELEVANT TEXT FROM THESE FILES (use it to answer; mention the file name):' + out : ''}`;
 }
 function aiContext(cid) {
   const cs = cid ? [course(cid)].filter(Boolean) : courses(), ids = new Set(cs.map((c) => c.id));
@@ -751,14 +789,24 @@ Include only the actions asked for. Never mention or explain the block; just say
 async function sendChat(text) {
   if (!chatId || !D.chats[chatId]) setChat(uid());
   const key = chatId, cur = D.chats[key] || { id: key, courseId: aiCourse, title: text.slice(0, 60), created: Date.now(), messages: [] }, prev = cur.messages || [];
-  const img = aiImage; aiImage = null; $('#aiPic')?.classList.remove('on'); const fi = $('#aiFile'); if (fi) fi.value = '';
-  let msgs = [...prev, { role: 'user', content: text + (img ? '\n📷 (photo attached)' : '') }];
+  const att = aiImage; aiImage = null; $('#aiPic')?.classList.remove('on'); const fi = $('#aiFile'); if (fi) fi.value = '';
+  const img = att && /^image\//.test(att.type) ? att : null, doc = att && !img ? att : null;
+  let msgs = [...prev, { role: 'user', content: text + (img ? '\n📷 (photo attached)' : doc ? `\n📄 (${doc.name} attached)` : '') }];
   aiPending = { key, text: '' };
   await save('chats', { ...cur, messages: msgs.slice(-50) });
   renderMsgs();
+  const status = (m) => { if (aiPending) { aiPending.text = m; const p = $('#pend'); if (p) p.innerHTML = '<span class="spin"></span> ' + esc(m); } };
+  if (doc) {
+    try { status('📄 Reading ' + doc.name + '…'); const t = (await extractText(doc, status)).trim();
+      cur.att = [...(cur.att || []).filter((a) => a.name !== doc.name), { name: doc.name, text: t.slice(0, 60000), scanned: t.length < 40 }].slice(-3);
+      if (t.length < 40) toast('That PDF looks scanned (no text). Attach photos of the pages instead.');
+    } catch (e) { toast('Could not read that file: ' + e.message); }
+  }
+  try { await ensureIndexed(aiCourse, status); } catch (e) {}
+  status('Thinking…');
   const hist = msgs.filter((m) => m.role !== 'tool').slice(-12).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content).slice(0, 3000) }));
   while (hist.length && hist[0].role !== 'user') hist.shift();
-  const sys = `You are StudyMate's AI tutor for a university student studying Agricultural Education in Nigeria. Be friendly, clear and practical. Keep answers short (under 220 words) unless the student asks for more. Use simple English, short paragraphs and "- " bullets; use **bold** for key terms. When quizzing, ask one question at a time and wait for the answer. Use the student's own notes below where relevant, and say plainly when something is not in their notes.\n\n${ACTIONS_HELP}\n\nSTUDENT DATA:\n${aiContext(aiCourse)}\n\n---\nStudent's message:\n`;
+  const sys = `You are StudyMate's AI tutor for a university student studying Agricultural Education in Nigeria. Be friendly, clear and practical. Keep answers short (under 220 words) unless the student asks for more. Use simple English, short paragraphs and "- " bullets; use **bold** for key terms. When quizzing, ask one question at a time and wait for the answer. Use the student's own notes and uploaded files below where relevant (say which file you used), and say plainly when something is not in them. If a file is marked scanned, tell the student to attach photos of its pages instead.\n\n${ACTIONS_HELP}\n\nSTUDENT DATA:\n${aiContext(aiCourse)}${fileContext(aiCourse, text, (cur.att || []).map((a) => ({ ...a, attached: true })))}\n\n---\nStudent's message:\n`;
   hist[hist.length - 1] = { role: 'user', content: sys + hist[hist.length - 1].content };
   aiAbort = new AbortController();
   try {
@@ -999,12 +1047,12 @@ function formSettings() {
 /* AI: material, questions, explain */
 let pdfReady = null;
 const loadScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load the PDF reader')); document.head.appendChild(s); });
-async function pdfText(file, onProg) {
+async function pdfText(file, onProg, maxPages = 40, maxChars = 30000) {
   pdfReady ||= (async () => { const v = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/'; await loadScript(v + 'pdf.worker.min.js'); await loadScript(v + 'pdf.min.js'); })();
   await pdfReady;
   const doc = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
   let out = '';
-  for (let p = 1; p <= Math.min(doc.numPages, 40) && out.length < 30000; p++) { onProg && onProg(`Reading page ${p} of ${doc.numPages}…`); const tc = await (await doc.getPage(p)).getTextContent(); out += tc.items.map((i) => i.str).join(' ') + '\n'; }
+  for (let p = 1; p <= Math.min(doc.numPages, maxPages) && out.length < maxChars; p++) { onProg && onProg(`Reading page ${p} of ${doc.numPages}…`); const tc = await (await doc.getPage(p)).getTextContent(); out += tc.items.map((i) => i.str).join(' ') + '\n'; }
   return out.trim();
 }
 async function pdfImages(file, maxPages) {
@@ -1192,7 +1240,7 @@ function filesSection(c) {
   if (meInfo && !meInfo.files) return `<div class="sec"><header><h2>Files</h2></header><p class="muted small">File storage isn't switched on yet. ${meInfo.owner ? 'In Cloudflare, add an R2 bucket binding named FILES, then redeploy.' : 'Ask the app owner to switch it on.'}</p></div>`;
   const list = FILES.filter((f) => norm(f.course) === norm(c.code));
   const icon = (t) => (/pdf/.test(t) ? '📄' : /^image\//.test(t) ? '🖼' : /presentation|powerpoint/.test(t) ? '📊' : /word|document/.test(t) ? '📝' : '📎');
-  return `<div class="sec"><header><h2>Files</h2><button class="btn sm" data-upload="${c.id}">+ Upload</button></header>${list.length ? `<div class="list">${list.map((f) => `<div class="card row" style="gap:8px"><span style="font-size:24px">${icon(f.type)}</span><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</b><small class="muted">${fmtSize(f.size)} · ${f.mine ? (f.shared ? '👥 shared with class' : 'only you') : '👥 from @' + esc(f.username)}</small></div><button class="btn sm ghost" data-openfile="${f.id}">Open</button>${sample && /pdf|image|text/.test(f.type) ? `<button class="x" data-qfile="${f.id}" title="Make questions" aria-label="Make questions from this file">✨</button>` : ''}${f.mine || meInfo?.owner ? `<button class="x" data-filemenu="${f.id}" aria-label="File options">⋯</button>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Keep PDFs, slides, photos and past questions here. Tick “share” to give them to the whole class. Tap ✨ on a file to turn it into a summary and questions.</p>'}</div>`;
+  return `<div class="sec"><header><h2>Files</h2><button class="btn sm" data-upload="${c.id}">+ Upload</button></header>${list.length ? `<div class="list">${list.map((f) => `<div class="card row" style="gap:8px"><span style="font-size:24px">${icon(f.type)}</span><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</b><small class="muted">${fmtSize(f.size)} · ${f.mine ? (f.shared ? '👥 shared with class' : 'only you') : '👥 from @' + esc(f.username)}${D.filetext[f.id] ? (D.filetext[f.id].scanned ? ' · ⚠️ scanned' : ' · 🤖 AI can read') : ''}</small></div><button class="btn sm ghost" data-openfile="${f.id}">Open</button>${sample && /pdf|image|text/.test(f.type) ? `<button class="x" data-qfile="${f.id}" title="Make questions" aria-label="Make questions from this file">✨</button>` : ''}${f.mine || meInfo?.owner ? `<button class="x" data-filemenu="${f.id}" aria-label="File options">⋯</button>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Keep PDFs, slides, photos and past questions here. Tick “share” to give them to the whole class. Tap ✨ on a file to turn it into a summary and questions.</p>'}</div>`;
 }
 function uploadFile(file, code, shared, onProg) {
   return new Promise((res, rej) => {
@@ -1213,8 +1261,11 @@ function formUpload(cid) {
       e.preventDefault(); const f = new FormData(e.target), files = f.getAll('f').filter((x) => x.size), st = $('#st', b), btn = $('#go', b);
       btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Uploading…';
       try {
-        for (const [i, file] of files.entries()) await uploadFile(file, c.code, !!f.get('share'), (p) => (st.textContent = `File ${i + 1} of ${files.length}: ${Math.round(p * 100)}%`));
-        closeSheet(); toast(plural(files.length, 'file') + ' uploaded'); loadFiles();
+        for (const [i, file] of files.entries()) {
+          const r = await uploadFile(file, c.code, !!f.get('share'), (p) => (st.textContent = `File ${i + 1} of ${files.length}: ${Math.round(p * 100)}%`));
+          if (r?.id && canRead(file)) { st.textContent = `Reading ${file.name} so the AI tutor can use it…`; await indexFile({ id: r.id, name: file.name, course: c.code }, file); }
+        }
+        closeSheet(); toast(plural(files.length, 'file') + ' uploaded. The AI tutor can now read them.'); loadFiles();
       } catch (er) { st.textContent = er.message; btn.disabled = false; btn.textContent = 'Try again'; }
     };
   });

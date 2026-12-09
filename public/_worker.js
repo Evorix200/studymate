@@ -15,7 +15,7 @@
 //   CRON_KEY           optional secret: lets an outside scheduler call /api/cron?key=...
 //   TZ_OFFSET_MIN      optional, minutes ahead of UTC for reminders, default 60 (Nigeria)
 
-const LISTS = new Set(['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats', 'reminders']);
+const LISTS = new Set(['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats', 'reminders', 'filetext']);
 const SHARED_KINDS = new Set(['items', 'packs', 'courseinfo']);
 const SESSION_DAYS = 60;
 const MAX_FILE = 25 * 1024 * 1024;
@@ -298,7 +298,7 @@ const S = (props, req) => ({ type: 'object', properties: props, required: req ||
 const Q_SCHEMA = { type: 'array', items: S({ type: { type: 'string', enum: ['flash', 'mcq', 'calc'] }, topic: { type: 'string' }, q: { type: 'string' }, a: { type: 'string', description: 'Correct answer. For mcq it must exactly equal one of the options.' }, options: { type: 'array', items: { type: 'string' } }, steps: { type: 'array', items: { type: 'string' }, description: 'Worked steps for calc questions' } }, ['q', 'a']) };
 const MCP_TOOLS = [
   { name: 'get_overview', description: "Get the student's StudyMate overview: courses (code, title, topics and which are covered), weekly timetable, upcoming deadlines (own and class-shared), number of saved questions and quiz averages per course. Call this first.", inputSchema: S({}) },
-  { name: 'get_course_notes', description: "Get a course's class notes (class log) and saved summaries/formulas, newest first.", inputSchema: S({ course: { type: 'string', description: 'Course code, e.g. AGE 305' } }, ['course']) },
+  { name: 'get_course_notes', description: "Get a course's class notes (class log), saved summaries/formulas, and the text of files the student uploaded to that course (PDFs, text files).", inputSchema: S({ course: { type: 'string', description: 'Course code, e.g. AGE 305' } }, ['course']) },
   { name: 'get_weak_spots', description: 'Get the questions the student has missed most, optionally for one course.', inputSchema: S({ course: { type: 'string' } }) },
   { name: 'add_questions', description: 'Save practice questions (flashcards, multiple choice, calculations) to a course. They appear in Practice and come back in Review until learned.', inputSchema: S({ course: { type: 'string' }, questions: Q_SCHEMA }, ['course', 'questions']) },
   { name: 'add_summary', description: "Save a summary (and optional formulas) to a course's Summaries & formulas section.", inputSchema: S({ course: { type: 'string' }, title: { type: 'string' }, summary: { type: 'string' }, formulas: { type: 'array', items: S({ name: { type: 'string' }, formula: { type: 'string' }, meaning: { type: 'string' } }, ['formula']) } }, ['course', 'title', 'summary']) },
@@ -323,9 +323,10 @@ async function mcpCall(env, user, name, a) {
   }
   if (name === 'get_course_notes') {
     const c = await courseByCode(db, uid, a.course);
-    const L = await userDocs(db, uid, ['logs', 'mats']);
+    const L = await userDocs(db, uid, ['logs', 'mats', 'filetext']);
     return { course: c.code, title: c.title || '', class_log: L.logs.filter((l) => l.courseId === c.id).sort((x, y) => y.date.localeCompare(x.date)).map((l) => ({ date: l.date, topic: l.topic, notes: l.notes })),
-      summaries: L.mats.filter((m) => m.courseId === c.id).map((m) => ({ title: m.title, summary: m.summary, formulas: m.formulas })) };
+      summaries: L.mats.filter((m) => m.courseId === c.id).map((m) => ({ title: m.title, summary: m.summary, formulas: m.formulas })),
+      files: L.filetext.filter((f) => nrm(f.course) === nrm(c.code)).map((f, i, arr) => ({ name: f.name, scanned: !!f.scanned, text: f.scanned ? '' : String(f.text || '').slice(0, Math.floor(80000 / arr.length)) })) };
   }
   if (name === 'get_weak_spots') {
     const L = await userDocs(db, uid, ['cards', 'courses']);
