@@ -1,14 +1,24 @@
-// StudyMate server: accounts, private data and AI for Cloudflare Pages (advanced mode).
-// Bindings (Pages > Settings > Bindings): DB = D1 database, AI = Workers AI.
+// StudyMate server: accounts, private data, class sharing, files, reminders and AI.
+// Runs as a Cloudflare Pages "advanced mode" worker.
+//
+// Bindings (Pages > Settings > Bindings):
+//   DB     D1 database (required)
+//   AI     Workers AI (required for the AI tutor)
+//   FILES  R2 bucket (optional, enables the Files section)
 // Variables (Pages > Settings > Variables and Secrets):
 //   INVITE_CODE        code friends need to create an account (required)
-//   ANTHROPIC_API_KEY  optional, secret. Claude backup when the free AI runs out, and for photos
+//   OWNER_USERNAME     your username; lets you reset friends' passwords (recommended)
+//   ANTHROPIC_API_KEY  optional secret: Claude backup AI
 //   CLAUDE_MODEL       optional, default claude-haiku-5-5
-//   CF_MODEL           optional, default @cf/meta/llama-3.3-70b-instruct-fp8-fast
+//   CF_MODEL           optional, first Workers AI text model to try
 //   AI_DAILY_LIMIT     optional, AI requests per person per day, default 80
+//   CRON_KEY           optional secret: lets an outside scheduler call /api/cron?key=...
+//   TZ_OFFSET_MIN      optional, minutes ahead of UTC for reminders, default 60 (Nigeria)
 
 const LISTS = new Set(['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats']);
+const SHARED_KINDS = new Set(['items', 'packs', 'courseinfo']);
 const SESSION_DAYS = 60;
+const MAX_FILE = 25 * 1024 * 1024;
 const enc = new TextEncoder();
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
@@ -16,13 +26,20 @@ const fail = (error, status = 400, code) => json({ error, code: code || String(s
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const randomHex = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
 const sha256 = async (s) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 async function hashPassword(password, salt) {
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
   return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(salt), iterations: 100000 }, key, 256));
 }
-const safeEqual = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+const safeEqual = (a, b) => { a = String(a); b = String(b); if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 const today = () => new Date().toISOString().slice(0, 10);
+const err = (message, status = 400, code) => Object.assign(new Error(message), { status, code });
+const isOwner = (env, user) => !!env.OWNER_USERNAME && user.username === String(env.OWNER_USERNAME).trim().toLowerCase();
+const RC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newRecovery = () => { const b = crypto.getRandomValues(new Uint8Array(12)); const s = [...b].map((x) => RC[x % RC.length]).join(''); return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}`; };
+const normRecovery = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+/* ---------------- schema ---------------- */
 let ready = false;
 async function ensureSchema(db) {
   if (ready) return;
@@ -31,15 +48,25 @@ async function ensureSchema(db) {
     db.prepare('CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL)'),
     db.prepare('CREATE TABLE IF NOT EXISTS docs (user_id TEXT NOT NULL, list TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (user_id, list, id))'),
     db.prepare('CREATE TABLE IF NOT EXISTS ai_usage (user_id TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (user_id, day))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS shared (kind TEXT NOT NULL, id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, id))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL, course TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, shared INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, user_id TEXT NOT NULL, created INTEGER NOT NULL)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS sent (k TEXT PRIMARY KEY, at INTEGER NOT NULL)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)'),
   ]);
+  // columns added after the first version
+  for (const sql of ['ALTER TABLE docs ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN recovery TEXT']) {
+    try { await db.prepare(sql).run(); } catch (e) { /* already there */ }
+  }
   ready = true;
 }
 async function readBody(request, max = 2_500_000) {
   const len = +(request.headers.get('content-length') || 0);
-  if (len > max) throw Object.assign(new Error('That is too large to send.'), { status: 413 });
+  if (len > max) throw err('That is too large to send.', 413);
   const text = await request.text();
-  if (text.length > max) throw Object.assign(new Error('That is too large to send.'), { status: 413 });
-  try { return text ? JSON.parse(text) : {}; } catch { throw Object.assign(new Error('Bad request'), { status: 400 }); }
+  if (text.length > max) throw err('That is too large to send.', 413);
+  try { return text ? JSON.parse(text) : {}; } catch { throw err('Bad request'); }
 }
 async function newSession(db, userId) {
   const token = randomHex(32);
@@ -49,13 +76,25 @@ async function newSession(db, userId) {
 async function currentUser(request, db) {
   const m = (request.headers.get('authorization') || '').match(/^Bearer ([a-f0-9]{64})$/);
   if (!m) return null;
-  const row = await db.prepare('SELECT s.user_id AS id, s.expires, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?').bind(await sha256(m[1])).first();
+  const th = await sha256(m[1]);
+  const row = await db.prepare('SELECT s.user_id AS id, s.expires, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?').bind(th).first();
   if (!row || row.expires < Date.now()) return null;
-  return { id: row.id, username: row.username, tokenHash: await sha256(m[1]) };
+  return { id: row.id, username: row.username, tokenHash: th };
+}
+async function setPassword(db, userId, password) {
+  if (String(password || '').length < 6) throw err('Password: at least 6 characters.');
+  const salt = randomHex(16);
+  await db.prepare('UPDATE users SET pass = ?, salt = ? WHERE id = ?').bind(await hashPassword(String(password), salt), salt, userId).run();
+}
+async function setRecovery(db, userId) {
+  const code = newRecovery();
+  await db.prepare('UPDATE users SET recovery = ? WHERE id = ?').bind(await sha256(normRecovery(code)), userId).run();
+  return code;
 }
 
 /* ---------------- AI ---------------- */
 const CF_MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/zai-org/glm-4.7-flash', '@cf/meta/llama-3.1-8b-instruct-fast'];
+const CF_VISION = ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/google/gemma-4-26b-a4b-it'];
 const isQuota = (m) => /4006|neuron|allocation|daily limit|quota|exceeded/i.test(String(m));
 function pickText(out) {
   if (typeof out === 'string') return out;
@@ -66,15 +105,19 @@ function pickText(out) {
   if (Array.isArray(c)) return c.map((x) => (typeof x === 'string' ? x : x?.text || '')).join('');
   return JSON.stringify(c);
 }
-async function cloudflareAI(env, messages, wantJson) {
+async function cloudflareAI(env, messages, wantJson, images) {
   if (typeof env.AI?.run !== 'function') throw Object.assign(new Error('Workers AI binding "AI" is missing or the wrong type'), { setup: true });
-  const models = [...new Set([env.CF_MODEL, ...CF_MODELS].filter(Boolean))];
+  let msgs = messages, models = [...new Set([env.CF_MODEL, ...CF_MODELS].filter(Boolean))];
+  if (images?.length) {
+    models = [...new Set([env.CF_VISION_MODEL, ...CF_VISION].filter(Boolean))];
+    msgs = messages.map((m, i) => (i === messages.length - 1 ? { role: m.role, content: [{ type: 'text', text: m.content }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))] } : m));
+  }
   let last;
   for (const model of models) {
     try {
-      const out = await env.AI.run(model, { messages, max_tokens: wantJson ? 3000 : 1200, temperature: wantJson ? 0.3 : 0.6 });
+      const out = await env.AI.run(model, { messages: msgs, max_tokens: wantJson ? 3500 : 1400, temperature: wantJson ? 0.2 : 0.6 });
       const text = pickText(out).replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '');
-      if (text.trim()) return text;
+      if (text.trim()) return { text, model };
       last = new Error(model + ': empty answer');
     } catch (e) {
       last = new Error(model + ': ' + (e?.message || e));
@@ -101,48 +144,114 @@ async function claudeAI(env, messages, images, wantJson) {
   return (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
 }
 function cleanMessages(list) {
-  if (!Array.isArray(list)) throw Object.assign(new Error('Bad request'), { status: 400 });
+  if (!Array.isArray(list)) throw err('Bad request');
   const msgs = list.slice(-14).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, 40000) })).filter((m) => m.content);
   while (msgs.length && msgs[0].role !== 'user') msgs.shift();
-  // merge consecutive same-role turns
   const out = [];
   for (const m of msgs) { if (out.length && out[out.length - 1].role === m.role) out[out.length - 1].content += '\n\n' + m.content; else out.push({ ...m }); }
-  if (!out.length || out[out.length - 1].role !== 'user') throw Object.assign(new Error('Bad request'), { status: 400 });
+  if (!out.length || out[out.length - 1].role !== 'user') throw err('Bad request');
   return out;
 }
 async function handleAI(request, env, user) {
-  const body = await readBody(request);
+  const body = await readBody(request, 8_000_000);
   const messages = cleanMessages(body.messages);
-  const images = Array.isArray(body.images) ? body.images.slice(0, 2) : [];
+  const images = Array.isArray(body.images) ? body.images.slice(0, 4).filter((d) => /^data:image\/(jpeg|png|webp|gif);base64,/.test(String(d))) : [];
   const limit = +(env.AI_DAILY_LIMIT || 80);
   const day = today();
   const row = await env.DB.prepare('SELECT n FROM ai_usage WHERE user_id = ? AND day = ?').bind(user.id, day).first();
   if ((row?.n || 0) >= limit) return fail(`You've used today's ${limit} AI requests. They reset at 1:00 AM.`, 429, 'rate_limited');
   await env.DB.prepare('INSERT INTO ai_usage (user_id, day, n) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET n = n + 1').bind(user.id, day).run();
   const hasClaude = !!env.ANTHROPIC_API_KEY;
-  if (images.length) {
-    if (!hasClaude) return fail('Reading photos needs the Claude backup key. Paste the text instead.', 400, 'no_vision');
-    try { return json({ text: await claudeAI(env, messages, images, body.json), provider: 'claude' }); }
-    catch (e) { console.log(e.message); return fail('The AI is busy right now. Please try again in a minute.', 503, 'rate_limited'); }
-  }
-  try { return json({ text: await cloudflareAI(env, messages, body.json), provider: 'free' }); }
+  try { const r = await cloudflareAI(env, messages, body.json, images); return json({ text: r.text, provider: 'free' }); }
   catch (e1) {
     console.log('Workers AI failed:', e1.message);
     if (hasClaude) {
-      try { return json({ text: await claudeAI(env, messages, null, body.json), provider: 'claude' }); }
+      try { return json({ text: await claudeAI(env, messages, images, body.json), provider: 'claude' }); }
       catch (e2) { console.log('Claude failed:', e2.message); }
     }
-    if (e1.setup) return fail(env.AI ? 'AI setup problem: "AI" exists but is not a Workers AI binding. In Settings, delete the AI variable/binding and add Bindings → Workers AI named AI, then redeploy.' : 'AI is not connected. Add Bindings → Workers AI named AI, then redeploy.', 503, 'ai_setup');
+    if (e1.setup) return fail(env.AI ? 'AI setup problem: "AI" exists but is not a Workers AI binding. In Settings, delete it and add Bindings → Workers AI named AI, then redeploy.' : 'AI is not connected. Add Bindings → Workers AI named AI, then redeploy.', 503, 'ai_setup');
     if (e1.quota) return fail(hasClaude ? 'The AI is busy right now. Please try again in a minute.' : 'The free AI allowance for today is used up. It resets at 1:00 AM.', 503, 'rate_limited');
-    return fail('AI error: ' + String(e1.message).slice(0, 160), 503, 'ai_error');
+    return fail((images.length ? 'Could not read that image. ' : '') + 'AI error: ' + String(e1.message).slice(0, 160), 503, 'ai_error');
   }
 }
 
+/* ---------------- web push (VAPID, no payload) ---------------- */
+async function getVapid(db) {
+  const row = await db.prepare("SELECT v FROM kv WHERE k = 'vapid'").first();
+  if (row) return JSON.parse(row.v);
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const v = { pub: b64url(await crypto.subtle.exportKey('raw', kp.publicKey)), jwk: await crypto.subtle.exportKey('jwk', kp.privateKey) };
+  await db.prepare("INSERT OR IGNORE INTO kv (k, v) VALUES ('vapid', ?)").bind(JSON.stringify(v)).run();
+  return JSON.parse((await db.prepare("SELECT v FROM kv WHERE k = 'vapid'").first()).v);
+}
+async function sendPush(db, endpoint, vapid) {
+  const u = new URL(endpoint);
+  const head = b64url(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const body = b64url(enc.encode(JSON.stringify({ aud: u.origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'mailto:studymate@example.com' })));
+  const key = await crypto.subtle.importKey('jwk', vapid.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = b64url(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(head + '.' + body)));
+  const r = await fetch(endpoint, { method: 'POST', headers: { TTL: '86400', Urgency: 'high', Authorization: `vapid t=${head}.${body}.${sig}, k=${vapid.pub}` } });
+  if (r.status === 404 || r.status === 410) await db.prepare('DELETE FROM push_subs WHERE endpoint = ?').bind(endpoint).run();
+  return r.status;
+}
+const pad2 = (n) => String(n).padStart(2, '0');
+const fmt12 = (t) => { const [h, m] = String(t).split(':').map(Number); return `${((h + 11) % 12) + 1}:${pad2(m)} ${h < 12 ? 'AM' : 'PM'}`; };
+async function runReminders(env, force) {
+  const db = env.DB;
+  const last = await db.prepare("SELECT v FROM kv WHERE k = 'lastrun'").first();
+  if (!force && last && Date.now() - +last.v < 9 * 60 * 1000) return { skipped: true };
+  await db.prepare("INSERT INTO kv (k, v) VALUES ('lastrun', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(String(Date.now())).run();
+  const { results: subs } = await db.prepare('SELECT endpoint, user_id FROM push_subs').all();
+  if (!subs.length) return { users: 0 };
+  const off = +(env.TZ_OFFSET_MIN || 60);
+  const local = new Date(Date.now() + off * 60000);
+  const date = local.toISOString().slice(0, 10), dow = local.getUTCDay(), mins = local.getUTCHours() * 60 + local.getUTCMinutes();
+  const tomorrow = new Date(local.getTime() + 864e5).toISOString().slice(0, 10);
+  const toMin = (t) => { const [h, m] = String(t || '').split(':').map(Number); return h * 60 + (m || 0); };
+  const users = [...new Set(subs.map((s) => s.user_id))];
+  const vapid = await getVapid(db);
+  let queued = 0;
+  const { results: sharedItems } = await db.prepare("SELECT id, data FROM shared WHERE kind = 'items' AND deleted = 0").all();
+  for (const uid of users) {
+    const { results } = await db.prepare("SELECT list, id, data FROM docs WHERE user_id = ? AND deleted = 0 AND list IN ('classes','items','plan','courses','settings')").bind(uid).all();
+    const L = { classes: [], items: [], plan: [], courses: {}, settings: {} };
+    for (const r of results) { const d = JSON.parse(r.data); if (r.list === 'courses') L.courses[r.id] = d; else if (r.list === 'settings') L.settings = d; else L[r.list].push(d); }
+    const classDone = L.settings.classDone || {}, classHidden = L.settings.classHidden || {};
+    const items = [...L.items.filter((i) => !i.done), ...sharedItems.map((r) => JSON.parse(r.data)).filter((i) => !classDone[i.id] && !classHidden[i.id])];
+    const code = (i) => i.course || L.courses[i.courseId]?.code || '';
+    const msgs = [];
+    for (const c of L.classes) {
+      const s = toMin(c.start) - mins;
+      if (+c.day === dow && s > 0 && s <= 35) msgs.push({ k: `c:${uid}:${c.id}:${date}`, title: `${c.label || L.courses[c.courseId]?.code || 'Class'} at ${fmt12(c.start)}`, body: `Starts in ${s} minutes${c.venue ? ' · ' + c.venue : ''}` });
+    }
+    if (mins >= 7 * 60) {
+      for (const i of items) {
+        if (i.date === date) msgs.push({ k: `d0:${uid}:${i.id}:${date}`, title: `Due today: ${i.title}`, body: `${code(i)}${i.time ? ' at ' + fmt12(i.time) : ''}` });
+        else if (i.date === tomorrow) msgs.push({ k: `d1:${uid}:${i.id}:${date}`, title: `Due tomorrow: ${i.title}`, body: code(i) });
+      }
+    }
+    const readAt = toMin(L.settings.readAt || '19:00');
+    const plan = L.plan.filter((p) => p.date === date && !p.done);
+    if (plan.length && mins >= readAt && mins < readAt + 60) msgs.push({ k: `r:${uid}:${date}`, title: 'Time to read', body: plan.map((p) => `${L.courses[p.courseId]?.code || ''} ${p.text}`).join(' · ').slice(0, 160) });
+    let any = false;
+    for (const m of msgs) {
+      if (await db.prepare('SELECT 1 FROM sent WHERE k = ?').bind(m.k).first()) continue;
+      await db.prepare('INSERT OR IGNORE INTO sent (k, at) VALUES (?, ?)').bind(m.k, Date.now()).run();
+      await db.prepare('INSERT INTO notes (user_id, title, body, created) VALUES (?, ?, ?, ?)').bind(uid, m.title, m.body, Date.now()).run();
+      any = true; queued++;
+    }
+    if (any) for (const s of subs.filter((x) => x.user_id === uid)) { try { await sendPush(db, s.endpoint, vapid); } catch (e) { console.log('push', e.message); } }
+  }
+  await db.prepare('DELETE FROM sent WHERE at < ?').bind(Date.now() - 4 * 864e5).run();
+  await db.prepare('DELETE FROM notes WHERE created < ?').bind(Date.now() - 2 * 864e5).run();
+  return { users: users.length, queued };
+}
+
 /* ---------------- routes ---------------- */
-async function api(request, env, path) {
+async function api(request, env, path, ctx) {
   if (!env.DB) return fail('Database not connected. Add the D1 binding named DB.', 500);
   await ensureSchema(env.DB);
-  const db = env.DB, method = request.method;
+  const db = env.DB, method = request.method, url = new URL(request.url);
 
   if (path === 'register' && method === 'POST') {
     const { username, password, invite } = await readBody(request, 10000);
@@ -154,7 +263,8 @@ async function api(request, env, path) {
     if (await db.prepare('SELECT 1 FROM users WHERE username = ?').bind(u).first()) return fail('That username is taken.', 409);
     const id = randomHex(12), salt = randomHex(16);
     await db.prepare('INSERT INTO users (id, username, pass, salt, created) VALUES (?, ?, ?, ?, ?)').bind(id, u, await hashPassword(String(password), salt), salt, Date.now()).run();
-    return json({ token: await newSession(db, id), username: u });
+    const recovery = await setRecovery(db, id);
+    return json({ token: await newSession(db, id), username: u, recovery });
   }
   if (path === 'login' && method === 'POST') {
     const { username, password } = await readBody(request, 10000);
@@ -163,45 +273,178 @@ async function api(request, env, path) {
     await db.prepare('DELETE FROM sessions WHERE user_id = ? AND expires < ?').bind(row.id, Date.now()).run();
     return json({ token: await newSession(db, row.id), username: row.username });
   }
+  if (path === 'reset' && method === 'POST') {
+    const { username, recovery, password } = await readBody(request, 10000);
+    const row = await db.prepare('SELECT id, username, recovery FROM users WHERE username = ?').bind(String(username || '').trim().toLowerCase()).first();
+    if (!row || !row.recovery || !safeEqual(await sha256(normRecovery(recovery)), row.recovery)) return fail('That username and recovery code do not match.', 401);
+    await setPassword(db, row.id, password);
+    await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.id).run();
+    const code = await setRecovery(db, row.id);
+    return json({ token: await newSession(db, row.id), username: row.username, recovery: code });
+  }
+  if (path === 'cron') {
+    if (!env.CRON_KEY || !safeEqual(url.searchParams.get('key') || '', env.CRON_KEY)) return fail('Not allowed', 403);
+    return json(await runReminders(env, true));
+  }
+  if (path === 'push/pending' && method === 'POST') {
+    // called by the service worker after a push; the subscription endpoint identifies the user
+    const { endpoint } = await readBody(request, 5000);
+    const sub = await db.prepare('SELECT user_id FROM push_subs WHERE endpoint = ?').bind(String(endpoint || '')).first();
+    if (!sub) return json({ notes: [] });
+    const { results } = await db.prepare('SELECT id, title, body FROM notes WHERE user_id = ? ORDER BY id').bind(sub.user_id).all();
+    if (results.length) await db.prepare('DELETE FROM notes WHERE user_id = ? AND id <= ?').bind(sub.user_id, results[results.length - 1].id).run();
+    return json({ notes: results.map((n) => ({ title: n.title, body: n.body })) });
+  }
 
   const user = await currentUser(request, db);
   if (!user) return fail('Please sign in again.', 401, 'auth');
+  if (ctx?.waitUntil) ctx.waitUntil(runReminders(env, false).catch((e) => console.log('reminders', e.message)));
 
   if (path === 'logout' && method === 'POST') { await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.tokenHash).run(); return json({ ok: true }); }
   if (path === 'me' && method === 'GET') {
     const u = await db.prepare('SELECT n FROM ai_usage WHERE user_id = ? AND day = ?').bind(user.id, today()).first();
-    return json({ username: user.username, ai: { claude: !!env.ANTHROPIC_API_KEY, free: typeof env.AI?.run === 'function', used: u?.n || 0, limit: +(env.AI_DAILY_LIMIT || 80) } });
+    const rec = await db.prepare('SELECT recovery FROM users WHERE id = ?').bind(user.id).first();
+    const free = typeof env.AI?.run === 'function';
+    return json({ username: user.username, owner: isOwner(env, user), hasRecovery: !!rec?.recovery, files: !!env.FILES, ai: { claude: !!env.ANTHROPIC_API_KEY, free, vision: free || !!env.ANTHROPIC_API_KEY, used: u?.n || 0, limit: +(env.AI_DAILY_LIMIT || 80) } });
   }
+  if (path === 'password' && method === 'POST') {
+    const { old, password } = await readBody(request, 10000);
+    const row = await db.prepare('SELECT pass, salt FROM users WHERE id = ?').bind(user.id).first();
+    if (!safeEqual(await hashPassword(String(old || ''), row.salt), row.pass)) return fail('Your current password is not right.', 401);
+    await setPassword(db, user.id, password);
+    await db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').bind(user.id, user.tokenHash).run();
+    return json({ ok: true });
+  }
+  if (path === 'recovery' && method === 'POST') return json({ recovery: await setRecovery(db, user.id) });
+  if (path === 'admin/users' && method === 'GET') {
+    if (!isOwner(env, user)) return fail('Only the owner can do this.', 403);
+    const { results } = await db.prepare('SELECT username, created FROM users ORDER BY created').all();
+    return json({ users: results });
+  }
+  if (path === 'admin/reset' && method === 'POST') {
+    if (!isOwner(env, user)) return fail('Only the owner can do this.', 403);
+    const { username, password } = await readBody(request, 10000);
+    const row = await db.prepare('SELECT id FROM users WHERE username = ?').bind(String(username || '').trim().toLowerCase()).first();
+    if (!row) return fail('No user with that username.', 404);
+    await setPassword(db, row.id, password);
+    await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.id).run();
+    return json({ ok: true });
+  }
+
+  /* private data */
   if (path === 'data' && method === 'GET') {
-    const { results } = await db.prepare('SELECT list, id, data FROM docs WHERE user_id = ?').bind(user.id).all();
+    const now = Date.now();
+    const { results } = await db.prepare('SELECT list, id, data FROM docs WHERE user_id = ? AND deleted = 0').bind(user.id).all();
     const lists = {};
     for (const r of results) { (lists[r.list] ||= {})[r.id] = JSON.parse(r.data); }
-    return json({ lists });
+    return json({ lists, now });
   }
-  const m = path.match(/^doc\/([a-z]+)\/([A-Za-z0-9_-]{1,64})$/);
+  if (path === 'changes' && method === 'GET') {
+    const now = Date.now(), since = +(url.searchParams.get('since') || 0);
+    const { results } = await db.prepare('SELECT list, id, data, deleted, updated FROM docs WHERE user_id = ? AND updated > ? ORDER BY updated LIMIT 500').bind(user.id, since).all();
+    return json({ changes: results.map((r) => ({ list: r.list, id: r.id, deleted: !!r.deleted, data: r.deleted ? null : JSON.parse(r.data) })), now: results.length === 500 ? results[499].updated : now });
+  }
+  let m = path.match(/^doc\/([a-z]+)\/([A-Za-z0-9_-]{1,64})$/);
   if (m) {
     const [, list, id] = m;
-    if (!LISTS.has(list)) return fail('Unknown list', 400);
+    if (!LISTS.has(list)) return fail('Unknown list');
     if (method === 'PUT') {
       const obj = await readBody(request, 400000);
       if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return fail('Bad request');
       obj.id = id;
-      await db.prepare('INSERT INTO docs (user_id, list, id, data, updated) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, list, id) DO UPDATE SET data = excluded.data, updated = excluded.updated').bind(user.id, list, id, JSON.stringify(obj), Date.now()).run();
+      await db.prepare('INSERT INTO docs (user_id, list, id, data, updated, deleted) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT(user_id, list, id) DO UPDATE SET data = excluded.data, updated = excluded.updated, deleted = 0').bind(user.id, list, id, JSON.stringify(obj), Date.now()).run();
       return json({ ok: true });
     }
-    if (method === 'DELETE') { await db.prepare('DELETE FROM docs WHERE user_id = ? AND list = ? AND id = ?').bind(user.id, list, id).run(); return json({ ok: true }); }
+    if (method === 'DELETE') { await db.prepare("UPDATE docs SET deleted = 1, data = '{}', updated = ? WHERE user_id = ? AND list = ? AND id = ?").bind(Date.now(), user.id, list, id).run(); return json({ ok: true }); }
   }
+
+  /* class space shared by everyone on this site */
+  if (path === 'class' && method === 'GET') {
+    const now = Date.now(), since = +(url.searchParams.get('since') || 0);
+    const { results } = await db.prepare(`SELECT kind, id, username, data, deleted, updated FROM shared WHERE updated > ?${since ? '' : ' AND deleted = 0'} ORDER BY updated`).bind(since).all();
+    return json({ items: results.map((r) => ({ kind: r.kind, id: r.id, by: r.username, deleted: !!r.deleted, updated: r.updated, data: r.deleted ? null : JSON.parse(r.data) })), now });
+  }
+  m = path.match(/^class\/([a-z]+)\/([A-Za-z0-9_-]{1,64})$/);
+  if (m) {
+    const [, kind, id] = m;
+    if (!SHARED_KINDS.has(kind)) return fail('Unknown kind');
+    const cur = await db.prepare('SELECT user_id, deleted FROM shared WHERE kind = ? AND id = ?').bind(kind, id).first();
+    const mine = !cur || cur.deleted || cur.user_id === user.id || isOwner(env, user) || kind === 'courseinfo';
+    if (!mine) return fail('Only the person who shared this can change it.', 403);
+    if (method === 'PUT') {
+      const obj = await readBody(request, 400000);
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return fail('Bad request');
+      obj.id = id;
+      await db.prepare('INSERT INTO shared (kind, id, user_id, username, data, updated, deleted) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT(kind, id) DO UPDATE SET data = excluded.data, updated = excluded.updated, deleted = 0, username = excluded.username').bind(kind, id, user.id, user.username, JSON.stringify(obj), Date.now()).run();
+      return json({ ok: true });
+    }
+    if (method === 'DELETE') { await db.prepare("UPDATE shared SET deleted = 1, data = '{}', updated = ? WHERE kind = ? AND id = ?").bind(Date.now(), kind, id).run(); return json({ ok: true }); }
+  }
+
+  /* files (R2) */
+  if (path === 'files' && method === 'GET') {
+    const { results } = await db.prepare('SELECT id, username, course, name, type, size, shared, created, user_id = ? AS mine FROM files WHERE user_id = ? OR shared = 1 ORDER BY created DESC').bind(user.id, user.id).all();
+    return json({ files: results.map((f) => ({ ...f, mine: !!f.mine, shared: !!f.shared })), enabled: !!env.FILES });
+  }
+  if (path === 'files' && method === 'POST') {
+    if (!env.FILES) return fail('File storage is not set up yet. Add the R2 bucket binding named FILES.', 503, 'no_files');
+    const len = +(request.headers.get('content-length') || 0);
+    if (!len) return fail('Empty file.');
+    if (len > MAX_FILE) return fail('Files can be up to 25 MB.', 413);
+    const name = String(url.searchParams.get('name') || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').slice(0, 120);
+    const course = String(url.searchParams.get('course') || '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim().slice(0, 20);
+    const type = (request.headers.get('content-type') || 'application/octet-stream').slice(0, 100);
+    const id = randomHex(12);
+    await env.FILES.put(`f/${id}`, request.body, { httpMetadata: { contentType: type } });
+    await db.prepare('INSERT INTO files (id, user_id, username, course, name, type, size, shared, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, user.id, user.username, course, name, type, len, url.searchParams.get('shared') === '1' ? 1 : 0, Date.now()).run();
+    return json({ id });
+  }
+  m = path.match(/^files\/([a-f0-9]{24})$/);
+  if (m) {
+    const f = await db.prepare('SELECT * FROM files WHERE id = ?').bind(m[1]).first();
+    if (!f || (f.user_id !== user.id && !f.shared)) return fail('File not found.', 404);
+    if (method === 'GET') {
+      if (!env.FILES) return fail('File storage is not set up.', 503);
+      const obj = await env.FILES.get(`f/${f.id}`);
+      if (!obj) return fail('File not found.', 404);
+      return new Response(obj.body, { headers: { 'content-type': f.type, 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'cache-control': 'private, max-age=3600' } });
+    }
+    const can = f.user_id === user.id || isOwner(env, user);
+    if (!can) return fail('Only the person who uploaded this can change it.', 403);
+    if (method === 'PATCH') { const { shared } = await readBody(request, 1000); await db.prepare('UPDATE files SET shared = ? WHERE id = ?').bind(shared ? 1 : 0, f.id).run(); return json({ ok: true }); }
+    if (method === 'DELETE') { if (env.FILES) await env.FILES.delete(`f/${f.id}`); await db.prepare('DELETE FROM files WHERE id = ?').bind(f.id).run(); return json({ ok: true }); }
+  }
+
+  /* push subscriptions */
+  if (path === 'push/key' && method === 'GET') return json({ key: (await getVapid(db)).pub });
+  if (path === 'push/sub' && method === 'POST') {
+    const { endpoint } = await readBody(request, 5000);
+    if (!/^https:\/\//.test(String(endpoint || ''))) return fail('Bad subscription');
+    await db.prepare('INSERT INTO push_subs (endpoint, user_id, created) VALUES (?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id').bind(endpoint, user.id, Date.now()).run();
+    return json({ ok: true });
+  }
+  if (path === 'push/unsub' && method === 'POST') { const { endpoint } = await readBody(request, 5000); await db.prepare('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?').bind(String(endpoint || ''), user.id).run(); return json({ ok: true }); }
+  if (path === 'push/test' && method === 'POST') {
+    const { results } = await db.prepare('SELECT endpoint FROM push_subs WHERE user_id = ?').bind(user.id).all();
+    if (!results.length) return fail('Reminders are not turned on for this phone yet.');
+    await db.prepare('INSERT INTO notes (user_id, title, body, created) VALUES (?, ?, ?, ?)').bind(user.id, 'StudyMate reminders are on', 'You will get class, deadline and reading reminders here.', Date.now()).run();
+    const vapid = await getVapid(db); const out = [];
+    for (const r of results) out.push(await sendPush(db, r.endpoint, vapid));
+    return json({ sent: out });
+  }
+
   if (path === 'ai' && method === 'POST') return handleAI(request, env, user);
   return fail('Not found', 404);
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
-      try { return await api(request, env, url.pathname.slice(5).replace(/\/+$/, '')); }
-      catch (e) { console.log(e.stack || e.message); return fail(e.status ? e.message : 'Server error. Please try again.', e.status || 500); }
+      try { return await api(request, env, url.pathname.slice(5).replace(/\/+$/, ''), ctx); }
+      catch (e) { console.log(e.stack || e.message); return fail(e.status ? e.message : 'Server error. Please try again.', e.status || 500, e.code); }
     }
     return env.ASSETS.fetch(request);
   },
+  async scheduled(event, env, ctx) { if (env.DB) { await ensureSchema(env.DB); ctx.waitUntil(runReminders(env, true)); } },
 };

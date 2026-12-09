@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>StudyMate</title>
 <link rel="icon" href="img/logo.webp">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="img/icon-192.png"><meta name="theme-color" content="#0135be"><meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/plus-jakarta-sans@5/400.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/plus-jakarta-sans@5/600.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/plus-jakarta-sans@5/700.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/plus-jakarta-sans@5/800.css">
 <style>
 /* VOICE: a calm, encouraging student planner. IDEA: a well-kept school diary in your pocket.
@@ -261,17 +262,66 @@ async function save(l, obj) {
   return obj;
 }
 async function remove(l, id) { delete D[l][id]; render(); queue(l, id, { op: 'del' }); }
+let syncSince = 0, meInfo = null;
 async function pull() {
   try {
     const j = await api('data');
     for (const l of LISTS) D[l] = j.lists[l] || {};
     for (const [key, w] of Object.entries(outbox)) { const [l, id] = key.split('/'); if (w.op === 'del') delete D[l][id]; else D[l][id] = w.obj; }
-    mode = 'db'; cacheSave(); setSync(true, 'Saved'); render();
+    syncSince = j.now || Date.now();
+    mode = 'db'; autoCourseTitles(); cacheSave(); setSync(true, 'Saved'); render();
   } catch (e) { if (e.status !== 401) { mode = 'db'; setSync(false, 'Offline: showing saved copy'); render(); } }
 }
+/* live sync: fetch changes made on your other phones */
+async function pollChanges() {
+  if (!token || !syncSince || document.visibilityState !== 'visible' || flushing) return;
+  try {
+    const j = await api('changes?since=' + syncSince);
+    let n = 0;
+    for (const c of j.changes) {
+      if (!LISTS.includes(c.list) || outbox[`${c.list}/${c.id}`]) continue;
+      const cur = D[c.list][c.id];
+      if (c.deleted) { if (cur) { delete D[c.list][c.id]; n++; } }
+      else if (!cur || JSON.stringify(cur) !== JSON.stringify(c.data)) { D[c.list][c.id] = c.data; n++; }
+    }
+    syncSince = j.now;
+    if (n) { cacheSave(); render(); }
+    if (!Object.keys(outbox).length) setSync(true, 'Saved');
+  } catch (e) {}
+}
+/* class space: shared by everyone on this site */
+const CL = { items: {}, packs: {}, courseinfo: {} };
+let classSince = 0;
+try { const c = JSON.parse(localStorage.getItem('sm_class') || 'null'); if (c) Object.assign(CL, c); } catch (e) {}
+async function pullClass(full) {
+  if (!token) return;
+  try {
+    const j = await api('class?since=' + (full ? 0 : classSince));
+    if (full) { CL.items = {}; CL.packs = {}; CL.courseinfo = {}; }
+    for (const it of j.items) { if (!CL[it.kind]) continue; if (it.deleted) delete CL[it.kind][it.id]; else CL[it.kind][it.id] = { ...it.data, id: it.id, by: it.by, updated: it.updated }; }
+    classSince = j.now;
+    try { localStorage.setItem('sm_class', JSON.stringify(CL)); } catch (e) {}
+    autoCourseTitles();
+    if (j.items.length || full) render();
+  } catch (e) {}
+}
+async function classPut(kind, obj) {
+  const id = obj.id || uid();
+  CL[kind][id] = { ...obj, id, by: username, updated: Date.now() }; render();
+  try { await api(`class/${kind}/${id}`, { method: 'PUT', body: JSON.stringify({ ...obj, id }) }); pullClass(); }
+  catch (e) { toast(e.message); pullClass(true); }
+  return id;
+}
+async function classDel(kind, id) {
+  delete CL[kind][id]; render();
+  try { await api(`class/${kind}/${id}`, { method: 'DELETE' }); } catch (e) { toast(e.message); pullClass(true); }
+}
+let FILES = [];
+async function loadFiles() { try { FILES = (await api('files')).files; if (route === 'courses') render(true); } catch (e) {} }
 async function loadAI() {
-  try { aiInfo = (await api('me')).ai; } catch (e) { aiInfo = null; }
-  sample = aiInfo && (aiInfo.free || aiInfo.claude) ? makeSample() : null; sampleImages = !!aiInfo?.claude; render(true);
+  try { meInfo = await api('me'); aiInfo = meInfo.ai; } catch (e) { aiInfo = null; }
+  sample = aiInfo && (aiInfo.free || aiInfo.claude) ? makeSample() : null; sampleImages = !!aiInfo?.vision; render(true);
+  if (meInfo && !meInfo.hasRecovery) setTimeout(() => toast('Tip: create a recovery code in Settings so you never get locked out.'), 2500);
 }
 const blobToDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 function parseJSON(text) {
@@ -292,11 +342,23 @@ function makeSample() {
   f.json = async (prompt, opts = {}) => parseJSON((await f(prompt + '\n\nReply with ONLY valid JSON. No other text before or after it.', { ...opts, json: true })).text);
   return f;
 }
-async function startApp() { outLoad(); cacheLoad(); mode = Object.keys(D.courses).length ? 'db' : 'loading'; setSync(false, 'Syncing…'); readHash(); await flush(); await pull(); loadAI(); }
+let timersOn = false;
+async function startApp(recovery) {
+  outLoad(); cacheLoad(); mode = Object.keys(D.courses).length ? 'db' : 'loading'; setSync(false, 'Syncing…'); readHash();
+  if (recovery) showRecovery(recovery, true);
+  await flush(); await pull(); loadAI(); pullClass(true); loadFiles(); registerSW();
+  if (!timersOn) { timersOn = true; setInterval(pollChanges, 15000); setInterval(() => { if (document.visibilityState === 'visible') pullClass(); }, 45000); }
+}
+function showRecovery(code, isNew) {
+  openSheet(`${head(isNew ? 'Save your recovery code' : 'Your new recovery code')}<p>If you ever forget your password, this code lets you set a new one. <b>Write it down or screenshot it now.</b> It won't be shown again.</p>
+  <div class="card" style="text-align:center;font:800 24px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.08em;margin:12px 0">${esc(code)}</div>
+  <button class="btn wide" data-copy="${esc(code)}">Copy code</button><button class="btn line wide" style="margin-top:8px" data-close>I've saved it</button>`, (b) => { $('[data-copy]', b).onclick = async () => { try { await navigator.clipboard.writeText(code); toast('Copied'); } catch (e) { toast('Copy failed. Write it down.'); } }; });
+}
 function signOut(expired) {
   if (token) api('logout', { method: 'POST' }).catch(() => {});
   token = null; try { localStorage.removeItem('sm_token'); } catch (e) {}
   for (const l of LISTS) D[l] = {};
+  CL.items = {}; CL.packs = {}; CL.courseinfo = {}; FILES = []; meInfo = null; try { localStorage.removeItem('sm_class'); } catch (e) {}
   sample = null; showLogin(expired ? 'Your session ended. Please sign in again.' : '');
 }
 function showLogin(msg, tab = 'in') {
@@ -304,24 +366,25 @@ function showLogin(msg, tab = 'in') {
   $('#login').hidden = false;
   const box = $('#loginBox');
   box.innerHTML = `<img src="img/logo.webp" alt="" style="width:76px;height:76px;border-radius:20px"><h1 style="margin-top:12px">StudyMate</h1><p class="muted" style="margin:6px 0 16px">Classes, quizzes, an AI tutor and deadlines in one place.</p>
-  <div class="seg">${[['in', 'Sign in'], ['up', 'Create account']].map(([k, t]) => `<button type="button" class="${tab === k ? 'on' : ''}" data-ltab="${k}">${t}</button>`).join('')}</div>
-  <form class="f" id="lf" style="text-align:left;margin-top:12px"><label>Username<input name="u" autocomplete="username" autocapitalize="none" required value="${esc(username)}"></label><label>Password<input name="p" type="password" autocomplete="${tab === 'up' ? 'new-password' : 'current-password'}" required></label>
+  <div class="seg">${[['in', 'Sign in'], ['up', 'Create account'], ['reset', 'Forgot?']].map(([k, t]) => `<button type="button" class="${tab === k ? 'on' : ''}" data-ltab="${k}">${t}</button>`).join('')}</div>
+  <form class="f" id="lf" style="text-align:left;margin-top:12px"><label>Username<input name="u" autocomplete="username" autocapitalize="none" required value="${esc(username)}"></label>${tab === 'reset' ? '<label>Recovery code<input name="r" required autocapitalize="characters" placeholder="XXXX-XXXX-XXXX"></label>' : ''}<label>${tab === 'reset' ? 'New password' : 'Password'}<input name="p" type="password" minlength="6" autocomplete="${tab === 'in' ? 'current-password' : 'new-password'}" required></label>
   ${tab === 'up' ? '<label>Invite code<input name="i" required autocapitalize="none" placeholder="Ask the person who shared the app"></label>' : ''}
-  <button class="btn" id="lgo">${tab === 'up' ? 'Create account' : 'Sign in'}</button><p class="note" id="lmsg" style="color:var(--red)">${esc(msg || '')}</p></form>`;
+  ${tab === 'reset' ? '<p class="note" style="margin:0">No recovery code? Ask the app owner to reset your password.</p>' : ''}
+  <button class="btn" id="lgo">${tab === 'up' ? 'Create account' : tab === 'reset' ? 'Set new password' : 'Sign in'}</button><p class="note" id="lmsg" style="color:var(--red)">${esc(msg || '')}</p></form>`;
   $$('[data-ltab]', box).forEach((b) => (b.onclick = () => showLogin('', b.dataset.ltab)));
   $('#lf').onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target), btn = $('#lgo');
     btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
     try {
-      const j = await api(tab === 'up' ? 'register' : 'login', { method: 'POST', body: JSON.stringify({ username: f.get('u'), password: f.get('p'), invite: f.get('i') }) });
+      const j = await api(tab === 'up' ? 'register' : tab === 'reset' ? 'reset' : 'login', { method: 'POST', body: JSON.stringify({ username: f.get('u'), password: f.get('p'), invite: f.get('i'), recovery: f.get('r') }) });
       token = j.token; username = j.username;
       try { localStorage.setItem('sm_token', token); localStorage.setItem('sm_user', username); } catch (er) {}
-      $('#login').hidden = true; startApp();
-    } catch (er) { $('#lmsg').textContent = er.message; btn.disabled = false; btn.textContent = tab === 'up' ? 'Create account' : 'Sign in'; }
+      $('#login').hidden = true; startApp(j.recovery);
+    } catch (er) { $('#lmsg').textContent = er.message; btn.disabled = false; btn.textContent = tab === 'up' ? 'Create account' : tab === 'reset' ? 'Set new password' : 'Sign in'; }
   };
 }
 addEventListener('online', flush);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && token && !Object.keys(outbox).length) pull(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && token) { pollChanges(); pullClass(); } });
 
 /* derived */
 const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -333,7 +396,9 @@ const settings = () => D.settings.main || { id: 'main' };
 const clsName = (x) => x.label || course(x.courseId)?.code || 'Class';
 const clsColor = (x) => cColor(course(x.courseId));
 const classesOn = (dow) => Object.values(D.classes).filter((c) => +c.day === dow).sort((a, b) => a.start.localeCompare(b.start));
-const openItems = () => Object.values(D.items).filter((i) => !i.done).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+const classItems = () => { const st = settings(), done = st.classDone || {}, hid = st.classHidden || {}; return Object.values(CL.items).filter((x) => x.date && !hid[x.id]).map((x) => ({ ...x, id: 'cl_' + x.id, rawId: x.id, shared: true, courseId: findCourse(x.course)?.id || '', done: !!done[x.id] })); };
+const itemById = (id) => D.items[id] || classItems().find((x) => x.id === id);
+const openItems = () => [...Object.values(D.items), ...classItems()].filter((i) => !i.done).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
 const cardsOf = (cid) => Object.values(D.cards).filter((c) => !cid || c.courseId === cid);
 const dueCards = (cid) => cardsOf(cid).filter((c) => (c.next || '') <= today());
 const topicsOf = (c) => c?.topics || [];
@@ -404,6 +469,7 @@ function renderToday() {
   const hasDue = (d) => open.some((i) => i.date === d);
   v.innerHTML = `<div class="hello"><h1>${greet()}${s.name ? ', ' + esc(s.name) : ''}!</h1><p>${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>
   ${!Object.keys(D.classes).length ? `<div class="banner"><p>Your timetable isn't set up yet.</p><button class="btn sm" data-act="setup">Load my timetable</button></div>` : ''}
+  ${(() => { const n = courses().filter((c) => !c.title).length; return n && !s.hideTitleTip ? `<div class="banner"><p>${plural(n, 'course')} ${n === 1 ? 'has' : 'have'} no title or topics yet. Add them (or get them from a classmate) so reading plans and the AI tutor work better.</p><button class="btn sm" data-go="courses">Open</button><button class="x" data-hidetip aria-label="Hide">×</button></div>` : ''; })()}
   <div class="stats">
     <button class="stat blue" data-go="planner"><b>${classesOn(new Date().getDay()).length}</b><span>classes today</span></button>
     <button class="stat ${week.length ? 'red' : ''}" data-go="planner"><b>${week.length}</b><span>due this week</span></button>
@@ -430,7 +496,7 @@ function renderToday() {
 function itemRow(i) {
   const c = course(i.courseId), u = urgency(i.date);
   return `<div class="card due ${u === 'red' ? 'urgent' : ''}"><button class="check ${i.done ? 'on' : ''}" data-item="${i.id}" aria-label="Mark done">${i.done ? '✓' : ''}</button>
-  <div class="tx"><b>${esc(i.title)}</b><small>${esc(KINDS[i.kind] || 'Due')} · ${esc(c?.code || 'General')} · ${esc(fmtDate(i.date))}${i.time ? ' ' + esc(fmtTime(i.time)) : ''}</small></div>
+  <div class="tx"><b>${esc(i.title)}</b>${i.shared ? ` <span class="pill grey">Class · @${esc(i.by)}</span>` : ''}<small>${esc(KINDS[i.kind] || 'Due')} · ${esc(c?.code || i.course || 'General')} · ${esc(fmtDate(i.date))}${i.time ? ' ' + esc(fmtTime(i.time)) : ''}</small></div>
   <span class="pill ${u}">${esc(countdown(i.date))}</span><button class="x" data-edit-item="${i.id}" aria-label="Edit">⋯</button></div>`;
 }
 
@@ -448,9 +514,11 @@ function renderCourse(id) {
   const c = course(id), s = courseStats(id), v = $('#v-courses');
   const logs = Object.values(D.logs).filter((l) => l.courseId === id).sort((a, b) => b.date.localeCompare(a.date));
   const mats = Object.values(D.mats).filter((m) => m.courseId === id).sort((a, b) => (b.updated || 0) - (a.updated || 0));
-  const items = Object.values(D.items).filter((i) => i.courseId === id && !i.done).sort((a, b) => a.date.localeCompare(b.date));
+  const items = openItems().filter((i) => i.courseId === id);
   const cls = Object.values(D.classes).filter((x) => x.courseId === id || x.also === id).sort((a, b) => a.day - b.day);
-  v.innerHTML = `<button class="link" data-go="courses">← Courses</button>
+  const ci = CL.courseinfo[norm(c.code)], ciNew = ci && ci.by !== username ? (ci.topics || []).filter((t) => !topicsOf(c).some((x) => x.title.toLowerCase() === String(t).toLowerCase())) : [];
+  const ciBanner = ci && ci.by !== username && (ciNew.length || (ci.title && !c.title)) ? `<div class="banner" style="margin:10px 0 0"><p>👥 @${esc(ci.by)} shared ${ci.title && !c.title ? `the title “${esc(ci.title)}”` : ''}${ci.title && !c.title && ciNew.length ? ' and ' : ''}${ciNew.length ? plural(ciNew.length, 'topic') : ''} for ${esc(c.code)}.</p><button class="btn sm" data-useinfo="${id}">Use it</button></div>` : '';
+  v.innerHTML = `<button class="link" data-go="courses">← Courses</button>${ciBanner}
   <div class="card" style="margin-top:6px"><div class="row sb"><h1 style="color:${cColor(c)}">${esc(c.code)}</h1><button class="btn sm line" data-edit-course="${id}">Edit</button></div>
   <p style="margin:4px 0 0" class="${c.title ? '' : 'muted'}">${esc(c.title || 'No title yet. Tap Edit to add it.')}</p>${cls.length ? `<p class="small muted" style="margin:4px 0 0">${cls.map((x) => `${esc(DAYS[x.day].slice(0, 3))} ${esc(fmtTime(x.start))}–${esc(fmtTime(x.end))}`).join(' · ')}</p>` : ''}
   <div class="prog" style="margin-top:12px"><i style="width:${s.pct}%"></i></div><div class="meta"><span class="pill green">${s.pct}% of topics done</span><span class="pill">${plural(s.cards, 'question')}</span>${s.quiz !== null ? `<span class="pill">Quiz avg ${s.quiz}%</span>` : ''}</div>
@@ -460,6 +528,7 @@ function renderCourse(id) {
   <div class="sec"><header><h2>Topics</h2><span class="chips"><button class="link" data-act="topics" data-c="${id}">+ Add</button>${sample ? `<button class="link" data-act="outline" data-c="${id}">From outline</button>` : ''}</span></header>
   ${topicsOf(c).length ? `<div class="card">${topicsOf(c).map((t) => `<div class="topic ${t.done ? 'done' : ''}"><button class="check ${t.done ? 'on' : ''}" data-topic="${t.id}" aria-label="Done">${t.done ? '✓' : ''}</button><span>${esc(t.title)}</span><button class="x" data-del-topic="${t.id}" aria-label="Delete topic">×</button></div>`).join('')}</div>`
     : `<p class="muted small">Add the topics from your course outline. They become your checklist and your exam reading plan.</p>`}</div>
+  ${filesSection(c)}
   <div class="sec"><header><h2>Summaries & formulas</h2><button class="link" data-act="material" data-c="${id}">+ Add</button></header>
   ${mats.length ? `<div class="list">${mats.map((m) => `<div class="card mat"><div class="row sb"><h3>${esc(m.title)}</h3><button class="x" data-del-mat="${m.id}" aria-label="Delete">×</button></div><p style="margin:0;white-space:pre-wrap">${esc(m.summary)}</p>
     ${(m.formulas || []).length ? `<ul>${m.formulas.map((f) => `<li><b>${esc(f.name)}</b>: <span class="formula">${esc(f.formula)}</span>${f.meaning ? ` <span class="muted small">${esc(f.meaning)}</span>` : ''}</li>`).join('')}</ul>` : ''}</div>`).join('')}</div>` : `<p class="muted small">Paste notes, snap a photo or pick a PDF with “Notes → questions”. StudyMate saves a summary, formulas and questions here.</p>`}</div>
@@ -475,7 +544,7 @@ function renderPractice(force) {
   const segs = `<h1>Practice</h1><div class="seg" role="tablist">${[['quiz', 'Quiz'], ['cards', 'Flashcards'], ['review', 'Review missed']].map(([k, t]) => `<button class="${pTab === k ? 'on' : ''}" data-ptab="${k}">${t}</button>`).join('')}</div>`;
   if (!all.length && pTab !== 'cards') {
     v.dataset.key = ''; v.innerHTML = segs + `<div class="empty sec"><img src="img/practice.webp" alt="A student practising on a phone"><p>No questions yet. Make them from your notes, ask the AI tutor, or load sample questions to see how it works.</p>
-    <div class="list" style="max-width:320px;margin:auto">${cs.length ? `<button class="btn" data-act="material">✨ Notes → questions</button><button class="btn ghost" data-act="aiq">💬 Ask AI to make questions</button><button class="btn ghost" data-act="addCard">+ Write my own flashcard</button>` : ''}<button class="btn line" data-act="loadSample">Load sample questions</button></div></div>`;
+    <div class="list" style="max-width:320px;margin:auto">${cs.length ? `<button class="btn" data-act="material">✨ Notes → questions</button><button class="btn ghost" data-act="aiq">💬 Ask AI to make questions</button><button class="btn ghost" data-act="addCard">+ Write my own flashcard</button>` : ''}<button class="btn line" data-act="loadSample">Load sample questions</button></div></div>${packsSection()}`;
     return;
   }
   if (pTab === 'quiz') {
@@ -484,6 +553,7 @@ function renderPractice(force) {
     v.innerHTML = segs + `<div class="sec" style="margin-top:14px"><button class="hero" data-act="quiz"><img src="img/practice.webp" alt=""><div><b>Start a quiz</b><span>Pick a course, number of questions and a timer. ${plural(all.length, 'question')} available.</span></div></button></div>
     <div class="sec"><header><h2>Quiz by course</h2></header><div class="card">${cs.map((c) => { const n = cardsOf(c.id).length, a = quizAvg(c.id);
       return `<div class="hist"><div><b style="color:${cColor(c)}">${esc(c.code)}</b><div class="small muted">${plural(n, 'question')}${a !== null ? ` · avg ${a}%` : ''}</div></div>${n ? `<button class="btn sm" data-act="quiz" data-c="${c.id}">Quiz</button>` : `<button class="btn sm ghost" data-act="aiq" data-c="${c.id}">Add</button>`}</div>`; }).join('')}</div></div>
+    ${packsSection()}
     <div class="sec"><header><h2>Past quizzes</h2><small>${hist.length ? 'latest first' : ''}</small></header>
     ${hist.length ? `<div class="card">${hist.map((q) => `<div class="hist"><div><b>${esc(q.courseId ? course(q.courseId)?.code || 'Course' : 'All courses')}</b><div class="small muted">${esc(fmtDate(q.date))} · ${q.right}/${q.total} correct${q.secs ? ` · ${Math.round(q.secs / 60) || '<1'} min` : ''}</div></div><span class="pill ${q.pct >= 70 ? 'green' : q.pct >= 50 ? 'amber' : 'red'}">${q.pct}%</span></div>`).join('')}</div>` : '<p class="muted small">Your quiz scores will show here so you can see your progress.</p>'}</div>`;
     return;
@@ -502,10 +572,11 @@ function renderPractice(force) {
   if (force || v.dataset.key !== 'cards') {
     v.dataset.key = 'cards';
     v.innerHTML = segs + `<div class="filters"><select id="fC" aria-label="Course"><option value="">All courses</option>${cs.map((c) => `<option value="${c.id}" ${lib.c === c.id ? 'selected' : ''}>${esc(c.code)}</option>`).join('')}</select><select id="fT" aria-label="Topic"></select><input id="fQ" type="search" placeholder="Search questions…" value="${esc(lib.q)}"></div>
-    <div class="chips" style="margin-top:10px"><button class="btn sm" id="flipBtn">🃏 Flip through</button><button class="btn sm ghost" data-act="addCard">+ Add card</button>${sample ? '<button class="btn sm ghost" data-act="aiq">✨ AI: make questions</button>' : ''}</div><div id="libList" class="list sec" style="margin-top:14px"></div>`;
+    <div class="chips" style="margin-top:10px"><button class="btn sm" id="flipBtn">🃏 Flip through</button><button class="btn sm ghost" data-act="addCard">+ Add card</button>${sample ? '<button class="btn sm ghost" data-act="aiq">✨ AI: make questions</button>' : ''}<button class="btn sm ghost" id="sharePack">👥 Share with class</button></div><div id="libList" class="list sec" style="margin-top:14px"></div>`;
     $('#fC').onchange = (e) => { lib.c = e.target.value; lib.t = ''; renderLib(); };
     $('#fT').onchange = (e) => { lib.t = e.target.value; renderLib(); };
     $('#fQ').oninput = (e) => { lib.q = e.target.value; renderLib(); };
+    $('#sharePack').onclick = () => sharePackForm();
     $('#flipBtn').onclick = () => { const ids = libFiltered().map((c) => c.id); if (!ids.length) return toast('No cards match'); startSession({ mode: 'flip', ids }); };
   }
   renderLib();
@@ -691,7 +762,14 @@ async function sendChat(text) {
   aiAbort = new AbortController();
   try {
     const r = await sample(hist, { signal: aiAbort.signal, images: img ? [await shrinkImage(img)] : undefined });
-    const { text: clean, notes } = await runActions(String(r.text || ''));
+    let { text: clean, notes } = await runActions(String(r.text || ''));
+    if (!notes.length && /\b(save|add|put|store)\b/i.test(text) && /\b(question|flash ?cards?|cards?|deadline|test|exam|assignment|topics?)\b/i.test(text)) {
+      try {
+        const j = await sample.json(`The student asked: "${text.slice(0, 1500)}"\nThe tutor replied:\n${clean.slice(0, 5000)}\n\nTurn what the student asked to save/add into StudyMate actions. Course codes must be one of: ${courses().map((c) => c.code).join(', ')}. Today is ${today()}. Return JSON {"actions":[...]} using these shapes: ${ACTIONS_HELP.split('\n')[1]}`);
+        const extra = await runActions('<actions>' + JSON.stringify(j.actions || []) + '</actions>');
+        notes = extra.notes.length ? extra.notes : ["I couldn't save that automatically. Try: “save 5 flashcards on <topic> for AGE 305”."];
+      } catch (e) { notes = ["Couldn't save that automatically. Try: “save these as flashcards for AGE 305”."]; }
+    }
     msgs = [...msgs, ...notes.map((t) => ({ role: 'tool', content: t })), { role: 'assistant', content: clean.slice(0, 6000) }];
   } catch (e) {
     const m = e?.name === 'AbortError' ? 'Stopped.' : e?.message || 'Sorry, something went wrong. Please try again.';
@@ -721,7 +799,7 @@ function renderPlanner() {
   <div class="sec"><p class="note">Reminders: StudyMate can't send phone notifications by itself. Tap “Phone calendar” to add your classes, deadlines and reading plan to your phone calendar with alerts.</p></div>`;
 }
 async function makePlan(itemId) {
-  const e = D.items[itemId]; if (!e) return;
+  const e = itemById(itemId); if (!e) return;
   const c = course(e.courseId), n = daysUntil(e.date);
   for (const p of Object.values(D.plan).filter((p) => p.itemId === itemId)) await remove('plan', p.id);
   if (n < 1) { toast('The date is today or past'); return; }
@@ -748,6 +826,7 @@ async function setupTimetable() {
     if (Object.values(D.classes).some((x) => x.courseId === c.id && +x.day === day && x.start === start)) continue;
     await save('classes', { id: uid(), courseId: c.id, day, start, end, venue: '', label: label || '', also: also ? findCourse(also)?.id || '' : '' }); nk++;
   }
+  autoCourseTitles();
   closeSheet(); toast(nc || nk ? `Added ${plural(nc, 'course')} and ${plural(nk, 'class')}` : 'Your courses and timetable are already set up'); go('today');
 }
 async function loadSample() {
@@ -791,9 +870,12 @@ function addMenu() {
 function formCourse(c) {
   c = c || { id: uid(), code: '', title: '', color: Object.keys(COLORS)[courses().length % 8], topics: [] };
   openSheet(`${head(D.courses[c.id] ? 'Edit course' : 'New course')}<form class="f"><label>Course code<input name="code" required value="${esc(c.code)}" placeholder="e.g. AGE 305"></label><label>Course title<input name="title" value="${esc(c.title)}" placeholder="Full course title"></label>
-  <label>Colour<select name="color">${Object.keys(COLORS).map((k) => `<option ${k === c.color ? 'selected' : ''}>${k}</option>`).join('')}</select></label><button class="btn">Save</button></form>`, (b) => {
+  <label>Colour<select name="color">${Object.keys(COLORS).map((k) => `<option ${k === c.color ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+  <label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="share" ${D.courses[c.id] ? 'checked' : ''} style="width:22px;min-height:22px"> 👥 Share the title and topic list with the class</label><button class="btn">Save</button></form>`, (b) => {
     $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); const isNew = !D.courses[c.id];
-      await save('courses', { ...c, code: f.get('code').trim().toUpperCase().replace(/\s+/g, ' '), title: f.get('title').trim(), color: f.get('color') }); closeSheet(); toast('Saved'); if (isNew) go('course-' + c.id); };
+      const saved = await save('courses', { ...c, code: f.get('code').trim().toUpperCase().replace(/\s+/g, ' '), title: f.get('title').trim(), color: f.get('color') });
+      if (f.get('share') && (saved.title || topicsOf(saved).length)) shareCourseInfo(saved);
+      closeSheet(); toast('Saved'); if (isNew) go('course-' + c.id); };
   });
 }
 function formClass(x) {
@@ -809,19 +891,25 @@ function formClass(x) {
 }
 function formItem(it, kind, cid) {
   if (needCourse()) return;
+  const isShared = !!it?.shared, isNew = !it;
+  if (isShared && it.by !== username && !meInfo?.owner) return openSheet(`${head(esc(it.title))}<p class="muted">${esc(KINDS[it.kind] || 'Deadline')} for ${esc(it.course || '')} on ${esc(fmtDate(it.date))}, shared with the class by @${esc(it.by)}. Only they can edit it.</p><button class="btn line wide" data-hideclass="${esc(it.rawId)}">Hide it for me</button>`);
   it = it || { id: uid(), courseId: cid || courseView || courses()[0]?.id, kind: kind || 'assignment', title: '', date: addDays(today(), 7), time: '', done: false };
-  openSheet(`${head(D.items[it.id] ? 'Edit deadline' : 'Add a deadline')}<form class="f"><label>Course<select name="courseId">${courseOptions(it.courseId)}</select></label>
+  openSheet(`${head(isNew ? 'Add a deadline' : isShared ? 'Edit class deadline' : 'Edit deadline')}<form class="f"><label>Course<select name="courseId">${courseOptions(it.courseId)}</select></label>
   <label>Type<select name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === it.kind ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
   <label>Title<input name="title" required value="${esc(it.title)}" placeholder="e.g. Assignment 2 or Mid-semester test"></label>
   <div class="two"><label>Date<input type="date" name="date" required value="${esc(it.date)}"></label><label>Time (optional)<input type="time" name="time" value="${esc(it.time || '')}"></label></div>
-  <button class="btn">Save</button>${D.items[it.id] ? '<button type="button" class="btn line" data-del>Delete</button>' : ''}</form>`, (b) => {
+  ${isNew ? '<label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="share" style="width:22px;min-height:22px"> 👥 Share with the class (everyone gets this deadline)</label>' : ''}
+  <button class="btn">Save</button>${!isNew ? '<button type="button" class="btn line" data-del>Delete</button>' : ''}</form>`, (b) => {
     $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target);
-      const saved = await save('items', { ...it, courseId: f.get('courseId'), kind: f.get('kind'), title: f.get('title').trim(), date: f.get('date'), time: f.get('time') });
-      closeSheet(); toast('Saved');
+      const v = { courseId: f.get('courseId'), kind: f.get('kind'), title: f.get('title').trim(), date: f.get('date'), time: f.get('time') };
+      let saved;
+      if (isShared || f.get('share')) { const rid = await classPut('items', { id: isShared ? it.rawId : undefined, course: course(v.courseId)?.code || '', title: v.title, kind: v.kind, date: v.date, time: v.time }); saved = { ...v, id: 'cl_' + rid }; }
+      else saved = await save('items', { ...it, ...v });
+      closeSheet(); toast(f.get('share') ? 'Shared with the class' : 'Saved');
       if ((saved.kind === 'exam' || saved.kind === 'test') && !Object.values(D.plan).some((p) => p.itemId === saved.id) && daysUntil(saved.date) > 0)
         setTimeout(() => openSheet(`${head('Make a reading plan?')}<p class="muted">StudyMate will split the unfinished topics of this course into daily reading before the ${esc(KINDS[saved.kind].toLowerCase())}, with a mock test and a final review at the end.</p><button class="btn wide" data-yes>Make reading plan</button>`, (b2) => { $('[data-yes]', b2).onclick = async () => { closeSheet(); await makePlan(saved.id); }; }), 300);
     };
-    const del = $('[data-del]', b); if (del) del.onclick = async () => { for (const p of Object.values(D.plan).filter((p) => p.itemId === it.id)) await remove('plan', p.id); await remove('items', it.id); closeSheet(); };
+    const del = $('[data-del]', b); if (del) del.onclick = async () => { for (const p of Object.values(D.plan).filter((p) => p.itemId === it.id)) await remove('plan', p.id); if (isShared) await classDel('items', it.rawId); else await remove('items', it.id); closeSheet(); };
   });
 }
 function formLog(cid) {
@@ -881,8 +969,12 @@ function formSettings() {
   const s = settings();
   openSheet(`${head('Settings')}<form class="f"><label>Your first name<input name="name" value="${esc(s.name || '')}"></label><label>Usual reading time (for calendar)<input type="time" name="readAt" value="${esc(s.readAt || '19:00')}"></label><button class="btn">Save</button></form>
   <div class="list sec" style="margin-top:20px"><button class="btn ghost" data-act="setup">Load my 2026/2027 courses & timetable</button><button class="btn ghost" data-act="loadSample">Load sample questions (AGE 305)</button>${hasSample() ? '<button class="btn line" data-act="removeSample">Remove sample content</button>' : ''}</div>
-  <div class="card sec"><div class="row sb"><div><b>Signed in as ${esc(username)}</b><div class="small muted">Your data is private to your account and syncs to any phone you sign in on.</div></div></div>
-  ${aiInfo ? `<p class="small muted" style="margin:10px 0 0">AI today: ${aiInfo.used || 0} of ${aiInfo.limit} requests used${lastProvider ? ` · last answer from ${lastProvider === 'claude' ? 'Claude (backup)' : 'free AI'}` : ''}.${aiInfo.claude ? ' Photos are supported.' : ' Photo reading is off (no Claude key).'}</p>` : ''}
+  <div class="card sec"><h3>🔔 Reminders & app</h3><p class="small muted" style="margin:6px 0 10px">Get a notification before each class, the morning a deadline is due (and the day before), and at your reading time.</p>
+  <div class="list"><button class="btn ${pushState === 'on' ? 'line' : ''}" data-act="pushOn">${pushState === 'on' ? '✓ Reminders are on for this phone' : 'Turn on reminders for this phone'}</button>${pushState === 'on' ? '<button class="btn ghost" data-act="pushTest">Send a test reminder</button><button class="link" data-act="pushOff">Turn off on this phone</button>' : ''}
+  ${installEvt ? '<button class="btn ghost" data-act="install">📲 Install StudyMate as an app</button>' : `<p class="note" style="margin:0">${isStandalone() ? '✓ Installed as an app.' : 'To install: open your browser menu (⋮) and tap “Add to Home screen” or “Install app”.'}</p>`}</div></div>
+  <div class="card sec"><h3>🔒 Account</h3><div class="small muted" style="margin:6px 0 10px">Signed in as <b>${esc(username)}</b>${meInfo?.owner ? ' (owner)' : ''}. Your data is private to your account and syncs to any phone you sign in on.</div>
+  <div class="list"><button class="btn ghost" data-act="changePw">Change password</button><button class="btn ghost" data-act="newRecovery">${meInfo && !meInfo.hasRecovery ? '⚠️ Create a recovery code' : 'Get a new recovery code'}</button>${meInfo?.owner ? '<button class="btn ghost" data-act="adminUsers">Classmates: reset a password</button>' : ''}</div>
+  ${aiInfo ? `<p class="small muted" style="margin:10px 0 0">AI today: ${aiInfo.used || 0} of ${aiInfo.limit} requests used${lastProvider ? ` · last answer from ${lastProvider === 'claude' ? 'Claude (backup)' : 'free AI'}` : ''}.</p>` : ''}
   <button class="btn line wide" style="margin-top:12px" data-signout>Sign out</button></div>`, (b) => {
     $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); await save('settings', { ...s, id: 'main', name: f.get('name').trim(), readAt: f.get('readAt') }); closeSheet(); toast('Saved'); };
   });
@@ -898,6 +990,17 @@ async function pdfText(file, onProg) {
   let out = '';
   for (let p = 1; p <= Math.min(doc.numPages, 40) && out.length < 30000; p++) { onProg && onProg(`Reading page ${p} of ${doc.numPages}…`); const tc = await (await doc.getPage(p)).getTextContent(); out += tc.items.map((i) => i.str).join(' ') + '\n'; }
   return out.trim();
+}
+async function pdfImages(file, maxPages) {
+  await pdfReady;
+  const doc = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise, out = [];
+  for (let p = 1; p <= Math.min(doc.numPages, maxPages); p++) {
+    const page = await doc.getPage(p), vp0 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: Math.min(2, 1400 / Math.max(vp0.width, vp0.height)) });
+    const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    out.push(await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.8)));
+  }
+  return out;
 }
 async function shrinkImage(file) {
   const img = await createImageBitmap(file); const s = Math.min(1, 1600 / Math.max(img.width, img.height));
@@ -923,21 +1026,33 @@ function formMaterial(cid, outlineOnly) {
   if (!sample) { openSheet(`${head('Notes → questions')}<p>AI isn't available in this view. You can still send your notes to Claude in chat, then add the questions here as flashcards.</p>`); return; }
   openSheet(`${head(outlineOnly ? 'Topics from your outline' : 'Notes → summary & questions')}<form class="f"><label>Course<select name="courseId">${courseOptions(cid)}</select></label>
   <label>${outlineOnly ? 'Paste the course outline' : 'Paste notes or text'}<textarea name="text" placeholder="${outlineOnly ? 'Paste the outline here…' : 'Paste lecture notes, a handout or past questions here…'}"></textarea></label>
-  <label>…or add ${sampleImages ? 'a photo or ' : ''}a PDF<input type="file" name="file" accept="${sampleImages ? 'image/*,' : ''}application/pdf"></label>
+  <label>…or add ${sampleImages ? 'a photo, ' : ''}a PDF${sampleImages ? ' (scanned is OK)' : ''}<input type="file" name="file" accept="${sampleImages ? 'image/*,' : ''}application/pdf,text/plain"></label>
   ${outlineOnly ? '' : '<label>How many questions<select name="n"><option>8</option><option selected>12</option><option>20</option></select></label>'}
   <button class="btn" id="go">✨ ${outlineOnly ? 'Get topics' : 'Make summary & questions'}</button><p class="note" id="st">StudyMate uses only what you give it. Check the answers against your notes.</p></form>`, (b) => {
     $('form', b).onsubmit = async (e) => {
       e.preventDefault(); const f = new FormData(e.target), file = f.get('file'), btn = $('#go', b), st = $('#st', b);
-      let text = f.get('text').trim(); const images = [];
       btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Working…';
-      try {
-        if (file && file.size) {
-          if (file.type === 'application/pdf') { text += '\n' + (await pdfText(file, (m) => (st.textContent = m))); if (text.trim().length < 40) throw new Error('This PDF has no readable text (it may be scanned). Try a photo instead.'); }
-          else if (sampleImages) images.push(await shrinkImage(file));
+      try { await processMaterial(course(f.get('courseId')), f.get('text').trim(), file && file.size ? file : null, +f.get('n') || 12, outlineOnly, (m) => (st.textContent = m)); }
+      catch (err) { st.textContent = aiErr(err); btn.disabled = false; btn.textContent = '✨ Try again'; }
+    };
+  });
+}
+async function processMaterial(c, text, file, n, outlineOnly, status) {
+        let images = [];
+        if (file) {
+          if (file.type === 'application/pdf') {
+            text += '\n' + (await pdfText(file, status));
+            if (text.trim().length < 40) {
+              if (!sampleImages) throw new Error('This PDF has no readable text (it may be scanned).');
+              status('Scanned PDF: reading the pages as pictures…'); images = await pdfImages(file, 4);
+            }
+          } else if (/^image\//.test(file.type)) { if (!sampleImages) throw new Error('Reading photos is not available.'); images.push(await shrinkImage(file)); }
+          else if (/^text\//.test(file.type)) text += '\n' + (await file.text());
+          else throw new Error('StudyMate can read PDFs, photos and text files.');
         }
-        if (!text && !images.length) throw new Error('Paste some text or add a file first.');
-        const c = course(f.get('courseId')), ctx = `Course: ${c.code}${c.title ? ' – ' + c.title : ''} (Agricultural Education).`;
-        st.textContent = 'Thinking…';
+        if (!text.trim() && !images.length) throw new Error('Paste some text or add a file first.');
+        const ctx = `Course: ${c.code}${c.title ? ' – ' + c.title : ''} (Agricultural Education).`;
+        status('Thinking…');
         if (outlineOnly) {
           const r = await sample.json(`${ctx} Extract the list of topics a student must study from this course outline${images.length ? ' (in the photo)' : ''}. Return JSON {"topics":["..."]} with short topic titles in order, no numbering, at most 30.\n\nOUTLINE:\n${text.slice(0, 20000)}`, { images: images.length ? images : undefined });
           const topics = (r?.topics || []).map((t) => String(t).trim()).filter(Boolean).slice(0, 30);
@@ -945,7 +1060,6 @@ function formMaterial(cid, outlineOnly) {
           await save('courses', { ...c, topics: [...topicsOf(c), ...topics.map((title) => ({ id: uid(), title, done: false }))] });
           closeSheet(); toast(`${plural(topics.length, 'topic')} added`); go('course-' + c.id); return;
         }
-        const n = +f.get('n') || 12;
         const r = await sample.json(`${ctx} You are a careful study assistant for a university student. Using ONLY the material below${images.length ? ' and in the photo' : ''}, return JSON:
 {"title":"short title for this material","summary":"plain-English summary, at most 150 words","topics":["topic names covered"],"formulas":[{"name":"","formula":"","meaning":"what the symbols mean"}],${QSPEC}}
 Write ${n} questions mixing flashcards and multiple choice; add calc questions with step-by-step working only if the material has calculations. Formulas only if the material has them. Do not invent facts that are not in the material.
@@ -956,9 +1070,6 @@ ${text.slice(0, 24000)}`, { images: images.length ? images : undefined, modelTie
         const k = await saveQuestions(c.id, r?.questions);
         if (!topicsOf(course(c.id)).length) { const nt = (r?.topics || []).map((t) => String(t).trim()).filter(Boolean).slice(0, 15); if (nt.length) await save('courses', { ...course(c.id), topics: nt.map((title) => ({ id: uid(), title, done: false })) }); }
         closeSheet(); toast(`Summary saved and ${plural(k, 'question')} added`); go('course-' + c.id);
-      } catch (err) { st.textContent = aiErr(err); btn.disabled = false; btn.textContent = '✨ Try again'; }
-    };
-  });
 }
 function formAIQuestions(cid) {
   if (needCourse()) return;
@@ -1022,12 +1133,149 @@ async function exportCalendar() {
   catch (e) { toast('The calendar file was not saved.'); }
 }
 
+/* ---------- class sharing helpers ---------- */
+function shareCourseInfo(c) { classPut('courseinfo', { id: norm(c.code), code: c.code, title: c.title, topics: topicsOf(c).filter((t) => !t.sample).map((t) => t.title) }); }
+function autoCourseTitles() { for (const c of courses()) { const ci = CL.courseinfo[norm(c.code)]; if (ci?.title && !c.title && ci.by !== username) save('courses', { ...c, title: ci.title }); } }
+function useCourseInfo(id) {
+  const c = course(id), ci = CL.courseinfo[norm(c.code)]; if (!ci) return;
+  const have = new Set(topicsOf(c).map((t) => t.title.toLowerCase()));
+  save('courses', { ...c, title: c.title || ci.title || '', topics: [...topicsOf(c), ...(ci.topics || []).filter((t) => !have.has(String(t).toLowerCase())).map((title) => ({ id: uid(), title: String(title), done: false }))] });
+  toast('Added from the class');
+}
+function packsSection() {
+  const packs = Object.values(CL.packs).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  if (!packs.length) return '';
+  return `<div class="sec"><header><h2>👥 Class question packs</h2><small>shared by classmates</small></header><div class="card">${packs.map((p) => { const have = Object.values(D.cards).some((c) => c.packId === p.id);
+    return `<div class="hist"><div><b>${esc(p.title)}</b><div class="small muted">${esc(p.course || '')} · ${plural((p.cards || []).length, 'question')} · @${esc(p.by)}</div></div>${have ? '<span class="pill green">Added</span>' : `<button class="btn sm" data-addpack="${esc(p.id)}">Add to mine</button>`}${p.by === username || meInfo?.owner ? `<button class="x" data-delpack="${esc(p.id)}" aria-label="Remove pack">×</button>` : ''}</div>`; }).join('')}</div></div>`;
+}
+function sharePackForm() {
+  const cards = libFiltered().slice(0, 100);
+  if (!cards.length) return toast('No questions to share');
+  const c = course(lib.c) || course(cards[0].courseId);
+  openSheet(`${head('Share with the class')}<p class="muted">Classmates can add these ${plural(cards.length, 'question')} to their own Practice.${lib.c || lib.t || lib.q ? '' : ' Tip: choose a course or topic first to share just those.'}</p><form class="f"><label>Pack name<input name="t" required value="${esc((c?.code || '') + (lib.t ? ' – ' + lib.t : ' questions'))}"></label><button class="btn">👥 Share ${plural(cards.length, 'question')}</button></form>`, (b) => {
+    $('form', b).onsubmit = async (e) => { e.preventDefault(); closeSheet(); await classPut('packs', { title: new FormData(e.target).get('t').trim(), course: c?.code || '', cards: cards.map((x) => ({ type: x.type, topic: x.topic || '', q: x.q, a: x.a, options: x.options, steps: x.steps })) }); toast('Shared with the class'); };
+  });
+}
+async function addPack(id) {
+  const p = CL.packs[id]; if (!p) return;
+  const c = findCourse(p.course) || courses()[0]; if (!c) return toast('Add your courses first');
+  let n = 0;
+  for (const q of p.cards || []) { if (!q?.q || !q?.a) continue; await save('cards', { id: uid(), courseId: c.id, packId: p.id, topic: q.topic || '', type: ['flash', 'mcq', 'calc'].includes(q.type) ? q.type : 'flash', q: q.q, a: q.a, options: q.options, steps: q.steps, box: 1, next: today(), right: 0, wrong: 0 }); n++; }
+  toast(`${plural(n, 'question')} added to ${c.code}`);
+}
+
+/* ---------- files ---------- */
+const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+function filesSection(c) {
+  if (meInfo && !meInfo.files) return `<div class="sec"><header><h2>Files</h2></header><p class="muted small">File storage isn't switched on yet. ${meInfo.owner ? 'In Cloudflare, add an R2 bucket binding named FILES, then redeploy.' : 'Ask the app owner to switch it on.'}</p></div>`;
+  const list = FILES.filter((f) => norm(f.course) === norm(c.code));
+  const icon = (t) => (/pdf/.test(t) ? '📄' : /^image\//.test(t) ? '🖼' : /presentation|powerpoint/.test(t) ? '📊' : /word|document/.test(t) ? '📝' : '📎');
+  return `<div class="sec"><header><h2>Files</h2><button class="btn sm" data-upload="${c.id}">+ Upload</button></header>${list.length ? `<div class="list">${list.map((f) => `<div class="card row" style="gap:8px"><span style="font-size:24px">${icon(f.type)}</span><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</b><small class="muted">${fmtSize(f.size)} · ${f.mine ? (f.shared ? '👥 shared with class' : 'only you') : '👥 from @' + esc(f.username)}</small></div><button class="btn sm ghost" data-openfile="${f.id}">Open</button>${sample && /pdf|image|text/.test(f.type) ? `<button class="x" data-qfile="${f.id}" title="Make questions" aria-label="Make questions from this file">✨</button>` : ''}${f.mine || meInfo?.owner ? `<button class="x" data-filemenu="${f.id}" aria-label="File options">⋯</button>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Keep PDFs, slides, photos and past questions here. Tick “share” to give them to the whole class. Tap ✨ on a file to turn it into a summary and questions.</p>'}</div>`;
+}
+function uploadFile(file, code, shared, onProg) {
+  return new Promise((res, rej) => {
+    if (file.size > 25 * 1048576) return rej(new Error(file.name + ' is over 25 MB.'));
+    const x = new XMLHttpRequest();
+    x.open('POST', `/api/files?name=${encodeURIComponent(file.name)}&course=${encodeURIComponent(code)}&shared=${shared ? 1 : 0}`);
+    x.setRequestHeader('authorization', 'Bearer ' + token); x.setRequestHeader('content-type', file.type || 'application/octet-stream');
+    x.upload.onprogress = (e) => e.lengthComputable && onProg(e.loaded / e.total);
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status < 300 ? res(j) : rej(new Error(j.error || 'Upload failed')); };
+    x.onerror = () => rej(new Error('Upload failed. Check your connection.'));
+    x.send(file);
+  });
+}
+function formUpload(cid) {
+  const c = course(cid);
+  openSheet(`${head('Upload to ' + esc(c.code))}<form class="f"><label>Files (up to 25 MB each)<input type="file" name="f" multiple required></label><label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="share" style="width:22px;min-height:22px"> 👥 Share with the class</label><button class="btn" id="go">Upload</button><p class="note" id="st"></p></form>`, (b) => {
+    $('form', b).onsubmit = async (e) => {
+      e.preventDefault(); const f = new FormData(e.target), files = f.getAll('f').filter((x) => x.size), st = $('#st', b), btn = $('#go', b);
+      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Uploading…';
+      try {
+        for (const [i, file] of files.entries()) await uploadFile(file, c.code, !!f.get('share'), (p) => (st.textContent = `File ${i + 1} of ${files.length}: ${Math.round(p * 100)}%`));
+        closeSheet(); toast(plural(files.length, 'file') + ' uploaded'); loadFiles();
+      } catch (er) { st.textContent = er.message; btn.disabled = false; btn.textContent = 'Try again'; }
+    };
+  });
+}
+async function fetchFile(id) {
+  const r = await fetch('/api/files/' + id, { headers: { authorization: 'Bearer ' + token } });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not open the file');
+  const f = FILES.find((x) => x.id === id);
+  return new File([await r.blob()], f?.name || 'file', { type: f?.type || r.headers.get('content-type') || '' });
+}
+async function openFile(id) {
+  toast('Opening…');
+  try { const file = await fetchFile(id), url = URL.createObjectURL(file); openSheet(`${head(esc(file.name))}<div class="list"><a class="btn" href="${url}" target="_blank" rel="noopener">Open</a><a class="btn ghost" href="${url}" download="${esc(file.name)}">Download</a></div>`); }
+  catch (e) { toast(e.message); }
+}
+function questionsFromFile(id) {
+  const f = FILES.find((x) => x.id === id); if (!f) return;
+  const c = findCourse(f.course) || courses()[0];
+  openSheet(`${head('✨ ' + esc(f.name))}<form class="f"><label>Course<select name="c">${courseOptions(c?.id)}</select></label><label>How many questions<select name="n"><option>8</option><option selected>12</option><option>20</option></select></label><button class="btn" id="go">✨ Make summary & questions</button><p class="note" id="st">Scanned pages are read as pictures (first 4 pages).</p></form>`, (b) => {
+    $('form', b).onsubmit = async (e) => {
+      e.preventDefault(); const fd = new FormData(e.target), st = $('#st', b), btn = $('#go', b);
+      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Working…';
+      try { st.textContent = 'Downloading…'; const file = await fetchFile(id); await processMaterial(course(fd.get('c')), '', file, +fd.get('n'), false, (m) => (st.textContent = m)); }
+      catch (er) { st.textContent = aiErr(er); btn.disabled = false; btn.textContent = '✨ Try again'; }
+    };
+  });
+}
+function fileMenu(id) {
+  const f = FILES.find((x) => x.id === id); if (!f) return;
+  openSheet(`${head(esc(f.name))}<div class="list">${f.mine ? `<button class="btn ghost" data-fileshare="${id}">${f.shared ? 'Stop sharing with the class' : '👥 Share with the class'}</button>` : ''}<button class="btn red" data-filedel="${id}">Delete file</button></div>`);
+}
+
+/* ---------- account ---------- */
+function formChangePw() {
+  openSheet(`${head('Change password')}<form class="f"><label>Current password<input type="password" name="o" required autocomplete="current-password"></label><label>New password<input type="password" name="n" minlength="6" required autocomplete="new-password"></label><button class="btn">Change password</button><p class="note" id="st" style="color:var(--red)"></p></form>`, (b) => {
+    $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); try { await api('password', { method: 'POST', body: JSON.stringify({ old: f.get('o'), password: f.get('n') }) }); closeSheet(); toast('Password changed. Your other phones are signed out.'); } catch (er) { $('#st', b).textContent = er.message; } };
+  });
+}
+async function newRecoveryCode() { try { const j = await api('recovery', { method: 'POST' }); if (meInfo) meInfo.hasRecovery = true; showRecovery(j.recovery, false); } catch (e) { toast(e.message); } }
+async function adminUsers() {
+  let users = []; try { users = (await api('admin/users')).users; } catch (e) { return toast(e.message); }
+  openSheet(`${head('Classmates')}<p class="muted small">${plural(users.length, 'account')} on this site. Set a temporary password for someone who is locked out, then tell them to change it in Settings.</p><form class="f"><label>Username<select name="u">${users.map((u) => `<option>${esc(u.username)}</option>`).join('')}</select></label><label>New temporary password<input name="p" minlength="6" required></label><button class="btn">Reset password</button><p class="note" id="st"></p></form>`, (b) => {
+    $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); try { await api('admin/reset', { method: 'POST', body: JSON.stringify({ username: f.get('u'), password: f.get('p') }) }); $('#st', b).textContent = `Done. @${f.get('u')} can now sign in with the new password.`; } catch (er) { $('#st', b).textContent = er.message; } };
+  });
+}
+
+/* ---------- installable app + push reminders ---------- */
+let swReg = null, pushState = 'off', installEvt = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+const b64ToU8 = (s) => { s = s.replace(/-/g, '+').replace(/_/g, '/'); const r = atob(s + '='.repeat((4 - (s.length % 4)) % 4)); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
+async function registerSW() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    swReg = await navigator.serviceWorker.register('/sw.js');
+    const sub = await swReg.pushManager?.getSubscription();
+    if (sub && window.Notification?.permission === 'granted') { pushState = 'on'; api('push/sub', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {}); }
+  } catch (e) {}
+}
+async function pushOn() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) return toast('This browser can’t show reminders. Use Chrome, or install the app first.');
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') return toast('Notifications are blocked. Allow them for this site in your browser settings.');
+    swReg ||= await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
+    const { key } = await api('push/key');
+    let sub = await swReg.pushManager.getSubscription();
+    if (!sub) sub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(key) });
+    await api('push/sub', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) });
+    pushState = 'on'; toast('Reminders are on for this phone'); formSettings();
+  } catch (e) { toast('Could not turn on reminders: ' + (e.message || e)); }
+}
+async function pushOff() { try { const sub = await swReg?.pushManager.getSubscription(); if (sub) { await api('push/unsub', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) }); await sub.unsubscribe(); } } catch (e) {} pushState = 'off'; toast('Reminders are off for this phone'); formSettings(); }
+async function pushTest() { try { await api('push/test', { method: 'POST' }); toast('Test sent. It should appear in a few seconds.'); } catch (e) { toast(e.message); } }
+async function installApp() { if (!installEvt) return toast('Use your browser menu → “Add to Home screen”.'); installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; formSettings(); }
+
 /* events */
 const ACTS = {
   addCourse: () => formCourse(), addClass: () => formClass(), addItem: (d) => formItem(null, d.kind, d.c), addLog: (d) => formLog(d.c), addCard: (d) => formCard(null, d.c),
   material: (d) => formMaterial(d.c), outline: (d) => formMaterial(d.c, true), topics: (d) => formTopics(d.c), calendar: exportCalendar, aiq: (d) => formAIQuestions(d.c),
   quiz: (d) => formQuiz(d.c), review: (d) => startSession({ mode: 'review', courseId: d.c, count: 30 }),
   flash: (d) => { lib = { c: d.c || '', t: '', q: '' }; pTab = 'cards'; session = null; go('practice'); },
+  pushOn: () => pushOn(), pushOff: () => pushOff(), pushTest: () => pushTest(), install: () => installApp(), changePw: () => formChangePw(), newRecovery: () => newRecoveryCode(), adminUsers: () => adminUsers(),
   setup: () => setupTimetable(), loadSample: () => loadSample(), removeSample: () => removeSample(), explainTopic: () => formExplainTopic(),
   studyPlan: () => askAI('Look at my deadlines, topics not yet covered and weak spots. What should I study today and for how long? Give me a short plan.', ''),
 };
@@ -1044,6 +1292,18 @@ document.addEventListener('click', async (e) => {
   if (d.sugg) return aiPending ? null : sendChat(d.sugg);
   if (d.ask !== undefined) { aiTab = 'chat'; aiCourse = d.ask; setChat(null); return go('ai'); }
   if (d.explain) return explain(d.explain);
+  if (d.item && d.item.startsWith('cl_')) { const st = settings(), raw = d.item.slice(3), done = { ...(st.classDone || {}) }; if (done[raw]) delete done[raw]; else { done[raw] = true; toast('Done! Nice work.'); } return save('settings', { ...st, id: 'main', classDone: done }); }
+  if (d.hideclass) { const st = settings(); closeSheet(); toast('Hidden for you'); return save('settings', { ...st, id: 'main', classHidden: { ...(st.classHidden || {}), [d.hideclass]: true } }); }
+  if (d.useinfo) return useCourseInfo(d.useinfo);
+  if ('hidetip' in d) { const st = settings(); return save('settings', { ...st, id: 'main', hideTitleTip: true }); }
+  if (d.upload) return formUpload(d.upload);
+  if (d.openfile) return openFile(d.openfile);
+  if (d.qfile) return questionsFromFile(d.qfile);
+  if (d.filemenu) return fileMenu(d.filemenu);
+  if (d.fileshare) { const f = FILES.find((x) => x.id === d.fileshare); try { await api('files/' + f.id, { method: 'PATCH', body: JSON.stringify({ shared: !f.shared }) }); toast(f.shared ? 'No longer shared' : 'Shared with the class'); closeSheet(); loadFiles(); } catch (e) { toast(e.message); } return; }
+  if (d.filedel) { if (!t.dataset.sure) { t.dataset.sure = '1'; t.textContent = 'Tap again to delete'; return; } try { await api('files/' + d.filedel, { method: 'DELETE' }); closeSheet(); toast('File deleted'); loadFiles(); } catch (e) { toast(e.message); } return; }
+  if (d.addpack) return addPack(d.addpack);
+  if (d.delpack) { if (!t.dataset.sure) { t.dataset.sure = '1'; t.textContent = 'Remove?'; t.style.width = 'auto'; return; } return classDel('packs', d.delpack); }
   if (d.item) { const i = D.items[d.item]; if (!i.done) toast('Done! Nice work.'); return save('items', { ...i, done: !i.done }); }
   if (d.plan) { const p = D.plan[d.plan]; return save('plan', { ...p, done: !p.done }); }
   if (d.topic) { const c = course(courseView); return save('courses', { ...c, topics: topicsOf(c).map((x) => (x.id === d.topic ? { ...x, done: !x.done } : x)) }); }
@@ -1051,7 +1311,7 @@ document.addEventListener('click', async (e) => {
   if (d.delLog) return remove('logs', d.delLog);
   if (d.qLog) return sample ? questionsFromLog(d.qLog) : toast('AI is not available in this view');
   if (d.delMat) return remove('mats', d.delMat);
-  if (d.editItem) return formItem(D.items[d.editItem]);
+  if (d.editItem) return formItem(itemById(d.editItem));
   if (d.editClass) return formClass(D.classes[d.editClass]);
   if (d.editCourse) return formCourse(course(d.editCourse));
   if (d.editCard) return formCard(D.cards[d.editCard]);
