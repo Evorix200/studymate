@@ -163,6 +163,13 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 .spin{display:inline-block;width:16px;height:16px;border:2.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-3px}
 @keyframes sp{to{transform:rotate(360deg)}}
+.reader{position:fixed;inset:0;z-index:55;background:var(--soft);display:flex;flex-direction:column}.reader[hidden]{display:none}
+.rdbar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--card);border-bottom:1px solid var(--line)}.rdbar b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rdbody{flex:1;overflow:auto;padding:8px 4px;-webkit-overflow-scrolling:touch}
+.rdpg{position:relative;margin:0 auto 10px;max-width:900px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.12)}.rdpg canvas{display:block;margin:auto;max-width:none}
+.rdnum{position:absolute;right:6px;bottom:4px;font-size:11px;color:#888}
+.rdtext{max-width:720px;margin:auto;background:var(--card);padding:20px 18px;border-radius:12px;font-size:18px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.rdtools [hidden]{display:none!important}.rdtools{display:flex;gap:6px;flex-wrap:wrap;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}.rdtools .btn{flex:1 1 auto}
 .login{position:fixed;inset:0;z-index:70;background:var(--bg);overflow:auto}.login[hidden]{display:none}
 .login .in{max-width:400px;margin:auto;padding:48px 20px;text-align:center}
 </style>
@@ -189,6 +196,9 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
 <div class="toast" id="toast" role="status"></div>
+<div class="reader" id="reader" hidden><div class="rdbar"><button class="x" id="rdClose" aria-label="Close reader">←</button><b id="rdName"></b><span id="rdPage" class="small muted"></span></div>
+<div class="rdbody" id="rdBody"></div>
+<div class="rdtools" id="rdTools"><span id="rdZoom" class="chips"><button class="btn sm line" id="rdOut" aria-label="Zoom out">−</button><button class="btn sm line" id="rdIn" aria-label="Zoom in">+</button></span><button class="btn sm line" id="rdMode">Aa Text view</button><button class="btn sm" id="rdAsk">🤖 Ask AI about this page</button><button class="btn sm ghost" id="rdQ">✨ Questions</button><a class="btn sm line" id="rdDl">⬇</a></div></div>
 <div class="login" id="login" hidden><div class="in" id="loginBox"></div></div>
 
 <script>
@@ -791,6 +801,7 @@ async function sendChat(text) {
   const key = chatId, cur = D.chats[key] || { id: key, courseId: aiCourse, title: text.slice(0, 60), created: Date.now(), messages: [] }, prev = cur.messages || [];
   const att = aiImage; aiImage = null; $('#aiPic')?.classList.remove('on'); const fi = $('#aiFile'); if (fi) fi.value = '';
   const img = att && /^image\//.test(att.type) ? att : null, doc = att && !img ? att : null;
+  if (pendingAtt) { cur.att = [...(cur.att || []), pendingAtt].slice(-3); pendingAtt = null; }
   let msgs = [...prev, { role: 'user', content: text + (img ? '\n📷 (photo attached)' : doc ? `\n📄 (${doc.name} attached)` : '') }];
   aiPending = { key, text: '' };
   await save('chats', { ...cur, messages: msgs.slice(-50) });
@@ -1048,15 +1059,14 @@ function formSettings() {
 let pdfReady = null;
 const loadScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load the PDF reader')); document.head.appendChild(s); });
 async function pdfText(file, onProg, maxPages = 40, maxChars = 30000) {
-  pdfReady ||= (async () => { const v = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/'; await loadScript(v + 'pdf.worker.min.js'); await loadScript(v + 'pdf.min.js'); })();
-  await pdfReady;
+  await ensurePdfJs();
   const doc = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
   let out = '';
   for (let p = 1; p <= Math.min(doc.numPages, maxPages) && out.length < maxChars; p++) { onProg && onProg(`Reading page ${p} of ${doc.numPages}…`); const tc = await (await doc.getPage(p)).getTextContent(); out += tc.items.map((i) => i.str).join(' ') + '\n'; }
   return out.trim();
 }
 async function pdfImages(file, maxPages) {
-  await pdfReady;
+  await ensurePdfJs();
   const doc = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise, out = [];
   for (let p = 1; p <= Math.min(doc.numPages, maxPages); p++) {
     const page = await doc.getPage(p), vp0 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: Math.min(2, 1400 / Math.max(vp0.width, vp0.height)) });
@@ -1240,7 +1250,7 @@ function filesSection(c) {
   if (meInfo && !meInfo.files) return `<div class="sec"><header><h2>Files</h2></header><p class="muted small">File storage isn't switched on yet. ${meInfo.owner ? 'In Cloudflare, add an R2 bucket binding named FILES, then redeploy.' : 'Ask the app owner to switch it on.'}</p></div>`;
   const list = FILES.filter((f) => norm(f.course) === norm(c.code));
   const icon = (t) => (/pdf/.test(t) ? '📄' : /^image\//.test(t) ? '🖼' : /presentation|powerpoint/.test(t) ? '📊' : /word|document/.test(t) ? '📝' : '📎');
-  return `<div class="sec"><header><h2>Files</h2><button class="btn sm" data-upload="${c.id}">+ Upload</button></header>${list.length ? `<div class="list">${list.map((f) => `<div class="card row" style="gap:8px"><span style="font-size:24px">${icon(f.type)}</span><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</b><small class="muted">${fmtSize(f.size)} · ${f.mine ? (f.shared ? '👥 shared with class' : 'only you') : '👥 from @' + esc(f.username)}${D.filetext[f.id] ? (D.filetext[f.id].scanned ? ' · ⚠️ scanned' : ' · 🤖 AI can read') : ''}</small></div><button class="btn sm ghost" data-openfile="${f.id}">Open</button>${sample && /pdf|image|text/.test(f.type) ? `<button class="x" data-qfile="${f.id}" title="Make questions" aria-label="Make questions from this file">✨</button>` : ''}${f.mine || meInfo?.owner ? `<button class="x" data-filemenu="${f.id}" aria-label="File options">⋯</button>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Keep PDFs, slides, photos and past questions here. Tick “share” to give them to the whole class. Tap ✨ on a file to turn it into a summary and questions.</p>'}</div>`;
+  return `<div class="sec"><header><h2>Files</h2><button class="btn sm" data-upload="${c.id}">+ Upload</button></header>${list.length ? `<div class="list">${list.map((f) => `<div class="card row" style="gap:8px"><span style="font-size:24px">${icon(f.type)}</span><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</b><small class="muted">${fmtSize(f.size)} · ${f.mine ? (f.shared ? '👥 shared with class' : 'only you') : '👥 from @' + esc(f.username)}${D.filetext[f.id] ? (D.filetext[f.id].scanned ? ' · ⚠️ scanned' : ' · 🤖 AI can read') : ''}</small></div><button class="btn sm ghost" data-openfile="${f.id}">📖 Read</button>${sample && /pdf|image|text/.test(f.type) ? `<button class="x" data-qfile="${f.id}" title="Make questions" aria-label="Make questions from this file">✨</button>` : ''}${f.mine || meInfo?.owner ? `<button class="x" data-filemenu="${f.id}" aria-label="File options">⋯</button>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Keep PDFs, slides, photos and past questions here. Tick “share” to give them to the whole class. Tap ✨ on a file to turn it into a summary and questions.</p>'}</div>`;
 }
 function uploadFile(file, code, shared, onProg) {
   return new Promise((res, rej) => {
@@ -1366,6 +1376,71 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
   stopRinging();
 });
 
+/* ---------- in-app reader ---------- */
+let RD = null; // { id, name, type, file, pdf, pages, zoom, mode, url }
+const ensurePdfJs = () => (pdfReady ||= (async () => { const v = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/'; await loadScript(v + 'pdf.worker.min.js'); await loadScript(v + 'pdf.min.js'); })());
+const lastPage = (id, n) => { try { if (n) localStorage.setItem('sm_pg_' + id, n); return +(localStorage.getItem('sm_pg_' + id) || 1); } catch (e) { return 1; } };
+async function openReader(id) {
+  const f = FILES.find((x) => x.id === id); if (!f) return;
+  const box = $('#reader'); box.hidden = false; document.body.style.overflow = 'hidden'; try { history.pushState({ reader: 1 }, ''); } catch (e) {}
+  $('#rdName').textContent = f.name; $('#rdPage').textContent = ''; $('#rdBody').innerHTML = '<div class="empty" style="padding-top:30vh"><span class="spin"></span><p>Opening…</p></div>';
+  try {
+    const file = await fetchFile(id);
+    RD = { id, name: f.name, type: file.type || f.type, file, zoom: 1, mode: 'page', url: URL.createObjectURL(file), courseCode: f.course };
+    $('#rdTools').hidden = false; $('#rdZoom').hidden = false; $('#rdMode').hidden = false; $('#rdAsk').textContent = /pdf/.test(RD.type) ? '🤖 Ask AI about this page' : '🤖 Ask AI about this file';
+    if (/pdf/.test(RD.type)) {
+      await ensurePdfJs();
+      RD.pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; RD.pages = RD.pdf.numPages;
+      await renderReader(lastPage(id));
+    } else if (/^image\//.test(RD.type)) { RD.pages = 1; $('#rdBody').innerHTML = `<img src="${RD.url}" alt="${esc(f.name)}" style="max-width:100%;display:block;margin:auto">`; $('#rdPage').textContent = ''; $('#rdZoom').hidden = true; $('#rdMode').hidden = true; }
+    else { RD.pages = 1; RD.mode = 'text'; $('#rdBody').innerHTML = `<div class="rdtext">${esc((await file.text()).slice(0, 300000))}</div>`; $('#rdZoom').hidden = true; $('#rdMode').hidden = true; }
+  } catch (e) { $('#rdBody').innerHTML = `<div class="empty" style="padding-top:25vh"><p>${esc(e.message || 'Could not open this file')}</p><a class="btn" href="${RD?.url || '#'}" download="${esc(f.name)}">Download instead</a></div>`; }
+}
+async function renderReader(goto) {
+  const body = $('#rdBody'); body.innerHTML = '';
+  $('#rdZoom').hidden = RD.mode !== 'page'; $('#rdMode').hidden = false; $('#rdMode').textContent = RD.mode === 'page' ? 'Aa Text view' : '📄 Page view';
+  if (RD.mode === 'text') {
+    const ft = D.filetext[RD.id];
+    let t = ft && !ft.scanned ? ft.text : '';
+    if (!t) { body.innerHTML = '<div class="empty" style="padding-top:20vh"><span class="spin"></span></div>'; t = await pdfText(RD.file, null, 400, 600000); }
+    body.innerHTML = t.trim().length > 40 ? `<div class="rdtext">${esc(t)}</div>` : '<div class="empty" style="padding-top:20vh"><p>This PDF is scanned (pictures of pages), so there is no text view. Use Page view.</p></div>';
+    $('#rdPage').textContent = ''; return;
+  }
+  const w = Math.min(body.clientWidth || innerWidth, 900) - 8, dpr = Math.min(2.5, devicePixelRatio || 1);
+  for (let p = 1; p <= RD.pages; p++) { const d = document.createElement('div'); d.className = 'rdpg'; d.dataset.p = p; d.style.minHeight = Math.round(w * 1.3 * RD.zoom) + 'px'; d.innerHTML = `<span class="rdnum">${p}</span>`; body.appendChild(d); }
+  const draw = async (el) => {
+    if (el.dataset.done) return; el.dataset.done = '1';
+    const page = await RD.pdf.getPage(+el.dataset.p), vp0 = page.getViewport({ scale: 1 }), scale = (w / vp0.width) * RD.zoom, vp = page.getViewport({ scale: scale * dpr });
+    const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height); cv.style.width = Math.round(vp.width / dpr) + 'px';
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; el.style.minHeight = ''; el.prepend(cv);
+  };
+  RD.io?.disconnect();
+  RD.io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) draw(e.target); }, { root: body, rootMargin: '600px 0px' });
+  $$('.rdpg', body).forEach((el) => RD.io.observe(el));
+  const vis = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { RD.cur = +e.target.dataset.p; $('#rdPage').textContent = `${RD.cur} / ${RD.pages}`; lastPage(RD.id, RD.cur); } }, { root: body, threshold: 0.5 });
+  $$('.rdpg', body).forEach((el) => vis.observe(el));
+  RD.vis?.disconnect(); RD.vis = vis;
+  const target = $(`.rdpg[data-p="${Math.min(goto || 1, RD.pages)}"]`, body);
+  if (target) { await draw(target); target.scrollIntoView({ block: 'start' }); }
+  RD.cur = goto || 1; $('#rdPage').textContent = `${RD.cur} / ${RD.pages}`;
+}
+addEventListener('popstate', () => { if (RD || !$('#reader').hidden) closeReader(true); });
+function closeReader(fromBack) { if (!fromBack && history.state?.reader) { history.back(); return; } $('#reader').hidden = true; document.body.style.overflow = ''; RD?.io?.disconnect(); RD?.vis?.disconnect(); const u = RD?.url; if (u) setTimeout(() => URL.revokeObjectURL(u), 2000); RD = null; }
+let pendingAtt = null;
+async function askAboutPage() {
+  if (!RD) return;
+  if (!sample) return toast('The AI tutor is not available right now');
+  let text = '', label = RD.name;
+  try {
+    if (RD.pdf && RD.mode === 'page') { const n = RD.cur || 1; const tc = await (await RD.pdf.getPage(n)).getTextContent(); text = tc.items.map((i) => i.str).join(' '); label = `${RD.name}, page ${n}`; }
+    else text = D.filetext[RD.id]?.text || (await extractText(RD.file));
+  } catch (e) {}
+  if (text.trim().length < 20) return toast('This page has no readable text (it may be scanned). Try ✨ on the file instead.');
+  pendingAtt = { name: label, text: text.slice(0, 20000) };
+  const c = findCourse(RD.courseCode); closeReader(true);
+  askAI(`Explain ${label.includes('page') ? 'this page' : 'this file'} (${label}) simply: the main points, key terms, and anything likely to come out in a test.`, c?.id || '');
+}
+
 /* ---------- Claude connector ---------- */
 async function mcpKey() {
   try {
@@ -1440,7 +1515,7 @@ document.addEventListener('click', async (e) => {
   if (d.editrem) return formReminder(D.reminders[d.editrem]);
   if ('hidetip' in d) { const st = settings(); return save('settings', { ...st, id: 'main', hideTitleTip: true }); }
   if (d.upload) return formUpload(d.upload);
-  if (d.openfile) return openFile(d.openfile);
+  if (d.openfile) return openReader(d.openfile);
   if (d.qfile) return questionsFromFile(d.qfile);
   if (d.filemenu) return fileMenu(d.filemenu);
   if (d.fileshare) { const f = FILES.find((x) => x.id === d.fileshare); try { await api('files/' + f.id, { method: 'PATCH', body: JSON.stringify({ shared: !f.shared }) }); toast(f.shared ? 'No longer shared' : 'Shared with the class'); closeSheet(); loadFiles(); } catch (e) { toast(e.message); } return; }
@@ -1475,6 +1550,14 @@ document.addEventListener('click', async (e) => {
   if (d.next !== undefined) return grade(d.next === '1');
 });
 $('#addBtn').onclick = addMenu;
+$('#rdClose').onclick = closeReader;
+$('#rdIn').onclick = () => { if (!RD?.pdf) return; RD.zoom = Math.min(3, RD.zoom + 0.25); renderReader(RD.cur); };
+$('#rdOut').onclick = () => { if (!RD?.pdf) return; RD.zoom = Math.max(0.5, RD.zoom - 0.25); renderReader(RD.cur); };
+$('#rdMode').onclick = () => { if (!RD?.pdf) return; RD.mode = RD.mode === 'page' ? 'text' : 'page'; renderReader(RD.cur); };
+$('#rdAsk').onclick = askAboutPage;
+$('#rdQ').onclick = () => { if (!RD) return; const id = RD.id; closeReader(true); questionsFromFile(id); };
+$('#rdDl').onclick = (e) => { if (!RD) return e.preventDefault(); e.currentTarget.href = RD.url; e.currentTarget.download = RD.name; };
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && RD) closeReader(); });
 $('#gear').onclick = formSettings;
 $('#scrim').onclick = closeSheet;
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
