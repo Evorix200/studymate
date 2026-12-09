@@ -168,6 +168,7 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 .rdbody{flex:1;overflow:auto;padding:8px 4px;-webkit-overflow-scrolling:touch}
 .rdpg{position:relative;margin:0 auto 10px;max-width:900px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.12)}.rdpg canvas{display:block;margin:auto;max-width:none}
 .rdnum{position:absolute;right:6px;bottom:4px;font-size:11px;color:#888}
+.rdhtml{white-space:normal}.rdhtml p{margin:0 0 .7em}.rdhtml h3{margin:1.1em 0 .5em;font-size:20px}.rdhtml hr{border:0;border-top:1px solid var(--line);margin:1.2em 0}
 .rdtext{max-width:720px;margin:auto;background:var(--card);padding:20px 18px;border-radius:12px;font-size:18px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
 .rdtools [hidden]{display:none!important}.rdtools{display:flex;gap:6px;flex-wrap:wrap;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}.rdtools .btn{flex:1 1 auto}
 .login{position:fixed;inset:0;z-index:70;background:var(--bg);overflow:auto}.login[hidden]{display:none}
@@ -699,7 +700,7 @@ function renderAI(force) {
     }
     v.innerHTML = segs + `<div class="row" style="margin-top:6px"><select id="aiC" aria-label="Course" style="flex:1;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card)"><option value="">All my courses</option>${courses().map((c) => `<option value="${c.id}" ${aiCourse === c.id ? 'selected' : ''}>${esc(c.code)}</option>`).join('')}</select><button class="btn sm line" id="aiHist">History</button><button class="btn sm" id="aiClear">+ New</button></div>
     <div class="msgs" id="msgs" aria-live="polite"></div>
-    <form class="composer" id="aiF"><button type="button" class="iconbtn" id="aiPic" aria-label="Attach a PDF or photo">📎</button><input type="file" id="aiFile" accept="application/pdf,text/plain${sampleImages ? ',image/*' : ''}" hidden><textarea id="aiT" rows="1" placeholder="Ask your tutor…"></textarea><button class="btn" id="aiSend" aria-label="Send">➤</button></form>`;
+    <form class="composer" id="aiF"><button type="button" class="iconbtn" id="aiPic" aria-label="Attach a PDF or photo">📎</button><input type="file" id="aiFile" accept="application/pdf,text/plain,.docx,.pptx${sampleImages ? ',image/*' : ''}" hidden><textarea id="aiT" rows="1" placeholder="Ask your tutor…"></textarea><button class="btn" id="aiSend" aria-label="Send">➤</button></form>`;
     $('#aiC').onchange = (e) => { aiCourse = e.target.value; const cur = D.chats[chatKey()]; if (cur && (cur.courseId || '') !== aiCourse) setChat(null); render(true); };
     $('#aiClear').onclick = () => { if (aiPending) return toast('Wait for the answer first'); setChat(null); renderMsgs(); toast('New chat. Your old chat is saved in History.'); };
     $('#aiHist').onclick = openHistory;
@@ -724,8 +725,55 @@ function renderMsgs() {
 /* ---------- files the AI can read ---------- */
 const STOP = new Set('the and for with that this what from have your about into which when where there their them they will would could should does how why who are was were been being than then also just only some more most very can you our not but all any each other such use used using give make made tell explain please start'.split(' '));
 const words = (s) => (String(s).toLowerCase().match(/[a-z0-9]{4,}/g) || []).filter((w) => !STOP.has(w));
-const canRead = (f) => /pdf|^text\//.test(f.type || '') || /\.(txt|md|csv)$/i.test(f.name || '');
+/* ---------- Word (.docx) and PowerPoint (.pptx) without extra libraries ---------- */
+const isDocx = (f) => /wordprocessingml/.test(f.type || '') || /\.docx$/i.test(f.name || '');
+const isPptx = (f) => /presentationml/.test(f.type || '') || /\.pptx$/i.test(f.name || '');
+const isOldOffice = (f) => /msword|ms-powerpoint|ms-excel/.test(f.type || '') || /\.(doc|ppt|xls)$/i.test(f.name || '');
+async function unzip(buf, want) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), out = {};
+  let e = -1; for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('This file is damaged or not a real Office file.');
+  let p = dv.getUint32(e + 16, true); const n = dv.getUint16(e + 10, true), td = new TextDecoder();
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    const name = td.decode(u8.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
+    if (!want(name)) continue;
+    const start = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), data = u8.subarray(start, start + csize);
+    if (method === 0) out[name] = td.decode(data);
+    else if (method === 8) out[name] = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  }
+  return out;
+}
+const xmlDoc = (s) => new DOMParser().parseFromString(s, 'application/xml');
+async function officeDoc(file) {
+  const buf = await file.arrayBuffer();
+  if (isDocx(file)) {
+    const z = await unzip(buf, (n) => n === 'word/document.xml');
+    if (!z['word/document.xml']) throw new Error('No text found in this Word file.');
+    const paras = [];
+    for (const p of xmlDoc(z['word/document.xml']).getElementsByTagName('w:p')) {
+      let t = '';
+      for (const r of p.getElementsByTagName('*')) { if (r.tagName === 'w:t') t += r.textContent; else if (r.tagName === 'w:tab') t += '\t'; else if (r.tagName === 'w:br' || r.tagName === 'w:cr') t += '\n'; }
+      const st = p.getElementsByTagName('w:pStyle')[0]?.getAttribute('w:val') || '';
+      paras.push({ t, h: /heading|title/i.test(st), li: !!p.getElementsByTagName('w:numPr')[0] });
+    }
+    return { text: paras.map((x) => (x.li ? '• ' : '') + x.t).join('\n').replace(/\n{3,}/g, '\n\n').trim(),
+      html: paras.filter((x) => x.t.trim()).map((x) => (x.h ? `<h3>${esc(x.t)}</h3>` : `<p>${x.li ? '• ' : ''}${esc(x.t)}</p>`)).join('') };
+  }
+  if (isPptx(file)) {
+    const z = await unzip(buf, (n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+    const slides = Object.keys(z).sort((a, b) => +a.match(/\d+/)[0] - +b.match(/\d+/)[0]).map((k) => [...xmlDoc(z[k]).getElementsByTagName('a:p')].map((p) => [...p.getElementsByTagName('a:t')].map((t) => t.textContent).join('')).filter((x) => x.trim()));
+    if (!slides.length) throw new Error('No slides found in this PowerPoint file.');
+    return { text: slides.map((s, i) => `Slide ${i + 1}:\n${s.join('\n')}`).join('\n\n'),
+      html: slides.map((s, i) => `<h3>Slide ${i + 1}</h3>${s.map((x, j) => (j === 0 ? `<p><b>${esc(x)}</b></p>` : `<p>${esc(x)}</p>`)).join('') || '<p class="muted">(no text on this slide)</p>'}`).join('<hr>') };
+  }
+  throw new Error('Not a Word or PowerPoint file');
+}
+const canRead = (f) => /pdf|^text\//.test(f.type || '') || /\.(txt|md|csv|pdf)$/i.test(f.name || '') || isDocx(f) || isPptx(f);
 async function extractText(file, onProg) {
+  if (isOldOffice(file)) throw new Error('This is an old Office format (.doc/.ppt). Open it in Word or PowerPoint and save it as .docx/.pptx or PDF, then upload again.');
+  if (isDocx(file) || isPptx(file)) return (await officeDoc(file)).text.slice(0, 120000);
   if ((file.type || '').includes('pdf') || /\.pdf$/i.test(file.name)) return pdfText(file, onProg, 80, 120000);
   return (await file.text()).slice(0, 120000);
 }
@@ -1100,7 +1148,7 @@ function formMaterial(cid, outlineOnly) {
   if (!sample) { openSheet(`${head('Notes → questions')}<p>AI isn't available in this view. You can still send your notes to Claude in chat, then add the questions here as flashcards.</p>`); return; }
   openSheet(`${head(outlineOnly ? 'Topics from your outline' : 'Notes → summary & questions')}<form class="f"><label>Course<select name="courseId">${courseOptions(cid)}</select></label>
   <label>${outlineOnly ? 'Paste the course outline' : 'Paste notes or text'}<textarea name="text" placeholder="${outlineOnly ? 'Paste the outline here…' : 'Paste lecture notes, a handout or past questions here…'}"></textarea></label>
-  <label>…or add ${sampleImages ? 'a photo, ' : ''}a PDF${sampleImages ? ' (scanned is OK)' : ''}<input type="file" name="file" accept="${sampleImages ? 'image/*,' : ''}application/pdf,text/plain"></label>
+  <label>…or add ${sampleImages ? 'a photo, ' : ''}a PDF, Word or PowerPoint file<input type="file" name="file" accept="${sampleImages ? 'image/*,' : ''}application/pdf,text/plain,.docx,.pptx"></label>
   ${outlineOnly ? '' : '<label>How many questions<select name="n"><option>8</option><option selected>12</option><option>20</option></select></label>'}
   <button class="btn" id="go">✨ ${outlineOnly ? 'Get topics' : 'Make summary & questions'}</button><p class="note" id="st">StudyMate uses only what you give it. Check the answers against your notes.</p></form>`, (b) => {
     $('form', b).onsubmit = async (e) => {
@@ -1121,8 +1169,8 @@ async function processMaterial(c, text, file, n, outlineOnly, status) {
               status('Scanned PDF: reading the pages as pictures…'); images = await pdfImages(file, 4);
             }
           } else if (/^image\//.test(file.type)) { if (!sampleImages) throw new Error('Reading photos is not available.'); images.push(await shrinkImage(file)); }
-          else if (/^text\//.test(file.type)) text += '\n' + (await file.text());
-          else throw new Error('StudyMate can read PDFs, photos and text files.');
+          else if (/^text\//.test(file.type) || isDocx(file) || isPptx(file) || isOldOffice(file)) text += '\n' + (await extractText(file));
+          else throw new Error('StudyMate can read PDFs, Word, PowerPoint, photos and text files.');
         }
         if (!text.trim() && !images.length) throw new Error('Paste some text or add a file first.');
         const ctx = `Course: ${c.code}${c.title ? ' – ' + c.title : ''} (Agricultural Education).`;
@@ -1250,7 +1298,7 @@ function filesSection(c) {
   if (meInfo && !meInfo.files) return `<div class="sec"><header><h2>Files</h2></header><p class="muted small">File storage isn't switched on yet. ${meInfo.owner ? 'In Cloudflare, add an R2 bucket binding named FILES, then redeploy.' : 'Ask the app owner to switch it on.'}</p></div>`;
   const list = FILES.filter((f) => norm(f.course) === norm(c.code));
   const icon = (t) => (/pdf/.test(t) ? '📄' : /^image\//.test(t) ? '🖼' : /presentation|powerpoint/.test(t) ? '📊' : /word|document/.test(t) ? '📝' : '📎');
-  return `<div class="sec"><header><h2>Files</h2><button class="btn sm" data-upload="${c.id}">+ Upload</button></header>${list.length ? `<div class="list">${list.map((f) => `<div class="card row" style="gap:8px"><span style="font-size:24px">${icon(f.type)}</span><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</b><small class="muted">${fmtSize(f.size)} · ${f.mine ? (f.shared ? '👥 shared with class' : 'only you') : '👥 from @' + esc(f.username)}${D.filetext[f.id] ? (D.filetext[f.id].error ? ` · ⚠️ couldn't read: ${esc(D.filetext[f.id].error)}` : D.filetext[f.id].scanned ? ' · ⚠️ scanned' : ' · 🤖 AI can read') : canRead(f) ? ` · <button class="link" data-indexfile="${f.id}" style="padding:0;min-height:0;font-size:inherit">let AI read it</button>` : ''}</small></div><button class="btn sm ghost" data-openfile="${f.id}">📖 Read</button>${sample && /pdf|image|text/.test(f.type) ? `<button class="x" data-qfile="${f.id}" title="Make questions" aria-label="Make questions from this file">✨</button>` : ''}${f.mine || meInfo?.owner ? `<button class="x" data-filemenu="${f.id}" aria-label="File options">⋯</button>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Keep PDFs, slides, photos and past questions here. Tick “share” to give them to the whole class. Tap ✨ on a file to turn it into a summary and questions.</p>'}</div>`;
+  return `<div class="sec"><header><h2>Files</h2><button class="btn sm" data-upload="${c.id}">+ Upload</button></header>${list.length ? `<div class="list">${list.map((f) => `<div class="card row" style="gap:8px"><span style="font-size:24px">${icon(f.type)}</span><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</b><small class="muted">${fmtSize(f.size)} · ${f.mine ? (f.shared ? '👥 shared with class' : 'only you') : '👥 from @' + esc(f.username)}${D.filetext[f.id] ? (D.filetext[f.id].error ? ` · ⚠️ couldn't read: ${esc(D.filetext[f.id].error)}` : D.filetext[f.id].scanned ? ' · ⚠️ scanned' : ' · 🤖 AI can read') : canRead(f) ? ` · <button class="link" data-indexfile="${f.id}" style="padding:0;min-height:0;font-size:inherit">let AI read it</button>` : isOldOffice(f) ? ' · ⚠️ old format: save as .docx or PDF' : ''}</small></div><button class="btn sm ghost" data-openfile="${f.id}">📖 Read</button>${sample && (canRead(f) || /^image\//.test(f.type)) ? `<button class="x" data-qfile="${f.id}" title="Make questions" aria-label="Make questions from this file">✨</button>` : ''}${f.mine || meInfo?.owner ? `<button class="x" data-filemenu="${f.id}" aria-label="File options">⋯</button>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Keep PDFs, slides, photos and past questions here. Tick “share” to give them to the whole class. Tap ✨ on a file to turn it into a summary and questions.</p>'}</div>`;
 }
 function uploadFile(file, code, shared, onProg) {
   return new Promise((res, rej) => {
@@ -1393,7 +1441,9 @@ async function openReader(id) {
       RD.pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; RD.pages = RD.pdf.numPages;
       await renderReader(lastPage(id));
     } else if (/^image\//.test(RD.type)) { RD.pages = 1; $('#rdBody').innerHTML = `<img src="${RD.url}" alt="${esc(f.name)}" style="max-width:100%;display:block;margin:auto">`; $('#rdPage').textContent = ''; $('#rdZoom').hidden = true; $('#rdMode').hidden = true; }
-    else { RD.pages = 1; RD.mode = 'text'; $('#rdBody').innerHTML = `<div class="rdtext">${esc((await file.text()).slice(0, 300000))}</div>`; $('#rdZoom').hidden = true; $('#rdMode').hidden = true; }
+    else if (isDocx(file) || isPptx(file)) { RD.pages = 1; RD.mode = 'text'; const o = await officeDoc(file); $('#rdBody').innerHTML = `<div class="rdtext rdhtml">${o.html || '<p class="muted">No text in this file.</p>'}</div>`; $('#rdZoom').hidden = true; $('#rdMode').hidden = true; }
+    else if (/^text\//.test(RD.type) || /\.(txt|md|csv)$/i.test(f.name)) { RD.pages = 1; RD.mode = 'text'; $('#rdBody').innerHTML = `<div class="rdtext">${esc((await file.text()).slice(0, 300000))}</div>`; $('#rdZoom').hidden = true; $('#rdMode').hidden = true; }
+    else { $('#rdTools').hidden = true; $('#rdBody').innerHTML = `<div class="empty" style="padding-top:25vh"><p>${isOldOffice(file) ? 'This is an old Office format (.doc/.ppt) that StudyMate can’t show. Save it as .docx/.pptx or PDF and upload again, or download it.' : 'StudyMate can’t show this type of file.'}</p><a class="btn" href="${RD.url}" download="${esc(f.name)}">Download</a></div>`; }
   } catch (e) { $('#rdBody').innerHTML = `<div class="empty" style="padding-top:25vh"><p>${esc(e.message || 'Could not open this file')}</p><a class="btn" href="${RD?.url || '#'}" download="${esc(f.name)}">Download instead</a></div>`; }
 }
 async function renderReader(goto) {
