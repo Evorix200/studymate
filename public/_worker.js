@@ -54,6 +54,7 @@ async function ensureSchema(db) {
     db.prepare('CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)'),
     db.prepare('CREATE TABLE IF NOT EXISTS sent (k TEXT PRIMARY KEY, at INTEGER NOT NULL)'),
     db.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS tts_usage (user_id TEXT NOT NULL, day TEXT NOT NULL, chars INTEGER NOT NULL, PRIMARY KEY (user_id, day))'),
     db.prepare('CREATE TABLE IF NOT EXISTS ringing (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, until INTEGER NOT NULL, last INTEGER NOT NULL)'),
     db.prepare('CREATE TABLE IF NOT EXISTS snoozes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, due INTEGER NOT NULL)'),
   ]);
@@ -614,6 +615,31 @@ async function api(request, env, path, ctx) {
   }
 
   if (path === 'ai' && method === 'POST') return handleAI(request, env, user);
+  if (path === 'tts' && method === 'POST') {
+    if (typeof env.AI?.run !== 'function') return fail('Natural voice needs the Workers AI binding.', 503, 'tts_error');
+    const { text } = await readBody(request, 5000);
+    const t = String(text || '').trim().slice(0, 700);
+    if (!t) return fail('Nothing to read');
+    const limit = +(env.TTS_DAILY_CHARS || 5000), day = today();
+    const row = await db.prepare('SELECT chars FROM tts_usage WHERE user_id = ? AND day = ?').bind(user.id, day).first();
+    if ((row?.chars || 0) + t.length > limit) return fail("Today's natural-voice allowance is used up. Using the phone voice until tomorrow.", 429, 'tts_quota');
+    let audio = null, lastErr = '';
+    for (const [model, input] of [[env.TTS_MODEL, { text: t }], ['@cf/deepgram/aura-2-en', { text: t }], ['@cf/deepgram/aura-1', { text: t }], ['@cf/myshell-ai/melotts', { prompt: t, lang: 'en' }]]) {
+      if (!model) continue;
+      try {
+        const out = await env.AI.run(model, input);
+        if (out instanceof ReadableStream) audio = new Uint8Array(await new Response(out).arrayBuffer());
+        else if (out instanceof ArrayBuffer) audio = new Uint8Array(out);
+        else if (out instanceof Uint8Array) audio = out;
+        else if (out?.audio) audio = Uint8Array.from(atob(out.audio), (ch) => ch.charCodeAt(0));
+        if (audio && audio.length > 200) break;
+        audio = null; lastErr = model + ': no audio';
+      } catch (e) { lastErr = model + ': ' + (e?.message || e); console.log('tts', lastErr); if (isQuota(e?.message)) break; }
+    }
+    if (!audio) return fail(isQuota(lastErr) ? 'The free AI allowance for today is used up. Using the phone voice.' : 'Natural voice is not available right now (' + lastErr.slice(0, 80) + '). Using the phone voice.', 503, 'tts_error');
+    await db.prepare('INSERT INTO tts_usage (user_id, day, chars) VALUES (?, ?, ?) ON CONFLICT(user_id, day) DO UPDATE SET chars = chars + excluded.chars').bind(user.id, day, t.length).run();
+    return new Response(audio, { headers: { 'content-type': 'audio/mpeg', 'cache-control': 'private, max-age=86400' } });
+  }
   return fail('Not found', 404);
 }
 

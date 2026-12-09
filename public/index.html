@@ -212,7 +212,7 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
 <div class="toast" id="toast" role="status"></div>
-<div class="ttsbar" id="ttsBar" hidden><span id="ttsInfo" class="small"></span><button class="btn sm" id="ttsPlay">⏸ Pause</button><button class="btn sm line" id="ttsRate">1×</button><button class="btn sm line" id="ttsStop">⏹</button></div>
+<div class="ttsbar" id="ttsBar" hidden><span id="ttsInfo" class="small"></span><button class="btn sm line" id="ttsVoice">📱</button><button class="btn sm" id="ttsPlay">⏸ Pause</button><button class="btn sm line" id="ttsRate">1×</button><button class="btn sm line" id="ttsStop">⏹</button></div>
 <div class="live" id="live" hidden><div class="lvtop"><b id="lvTitle"></b><button class="x" id="lvEnd" aria-label="End live class" style="color:#fff">✕</button></div>
 <div class="lvmid"><div class="lvav">🎓</div><div id="lvStatus" class="lvst"></div><div id="lvCap" class="lvcap"></div><div id="lvYou" class="lvyou"></div></div>
 <div class="lvbtns"><button class="btn line" id="lvPause">⏸ Pause</button><button class="btn" id="lvMic">🎤 Talk</button><button class="btn line" id="lvNext">⏭ Next part</button></div></div>
@@ -347,7 +347,7 @@ async function classDel(kind, id) {
   try { await api(`class/${kind}/${id}`, { method: 'DELETE' }); } catch (e) { toast(e.message); pullClass(true); }
 }
 let FILES = [];
-async function loadFiles() { try { FILES = (await api('files')).files; if (route === 'courses') render(true); } catch (e) {} }
+async function loadFiles() { try { FILES = (await api('files')).files; try { localStorage.setItem('sm_files_' + username, JSON.stringify(FILES)); } catch (e) {} if (route === 'courses') render(true); } catch (e) { try { FILES = JSON.parse(localStorage.getItem('sm_files_' + username) || '[]'); if (route === 'courses') render(true); } catch (er) {} } }
 async function loadAI() {
   try { meInfo = await api('me'); aiInfo = meInfo.ai; } catch (e) { aiInfo = null; }
   sample = aiInfo && (aiInfo.free || aiInfo.claude) ? makeSample() : null; sampleImages = !!aiInfo?.vision; render(true);
@@ -413,7 +413,8 @@ function showLogin(msg, tab = 'in') {
     } catch (er) { $('#lmsg').textContent = er.message; btn.disabled = false; btn.textContent = tab === 'up' ? 'Create account' : tab === 'reset' ? 'Set new password' : 'Sign in'; }
   };
 }
-addEventListener('online', flush);
+addEventListener('online', () => { flush(); toast('Back online ✓'); if (!sample && token) loadAI(); render(true); });
+addEventListener('offline', () => { setSync(false, 'Offline: saving on this phone'); toast('📴 Offline. You can keep studying; changes save when you’re back online.'); render(true); });
 const stopRinging = () => { if (token) api('push/stop', { method: 'POST' }).catch(() => {}); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && token) { pollChanges(); pullClass(); stopRinging(); } });
 
@@ -708,6 +709,9 @@ function openHistory() {
 }
 function renderAI(force) {
   const v = $('#v-ai'), key = aiTab + '|' + aiCourse;
+  if (!navigator.onLine) {
+    v.dataset.key = ''; v.innerHTML = `<h1>AI Tutor</h1><div class="empty sec"><img src="img/welcome.webp" alt=""><p>📴 You're offline. The AI tutor needs internet. Flashcards, quizzes, your notes, reminders and files saved for offline (📥) still work.</p></div>`; return;
+  }
   if (!sample) {
     v.dataset.key = ''; v.innerHTML = `<h1>AI Tutor</h1><div class="empty sec"><img src="img/welcome.webp" alt=""><p>The AI tutor isn't connected yet. Check your internet, then reopen the app. (Server owner: add the Workers AI binding named AI.)</p></div>`; return;
   }
@@ -941,7 +945,15 @@ async function teachAct(a) {
 }
 /* read aloud + talk (sentence-by-sentence so Android keeps going) */
 let speechReady = false;
-const TTS = { chunks: [], i: 0, playing: false, onDone: null, rate: +(localStorage.getItem('sm_rate') || 1) };
+const TTS = { chunks: [], i: 0, playing: false, onDone: null, rate: +(localStorage.getItem('sm_rate') || 1), natural: localStorage.getItem('sm_voice') === 'natural', audio: null, pre: {} };
+async function ttsAudio(i) {
+  if (TTS.pre[i]) return TTS.pre[i];
+  const text = TTS.chunks[i];
+  TTS.pre[i] = (async () => { const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ text }) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.error || 'Natural voice failed'), { code: j.code }); }
+    return URL.createObjectURL(await r.blob()); })();
+  return TTS.pre[i];
+}
 function unlockSpeech() { try { if (!speechReady && 'speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); speechReady = true; } } catch (e) {} }
 function pickVoice() { try { const vs = speechSynthesis.getVoices(); return vs.find((v) => /en[-_]NG/i.test(v.lang)) || vs.find((v) => /en[-_]GB/i.test(v.lang) && /female|google/i.test(v.name)) || vs.find((v) => /en[-_](GB|US)/i.test(v.lang)) || vs.find((v) => /^en/i.test(v.lang)) || null; } catch (e) { return null; } }
 const speakable = (t) => String(t).replace(/<actions>[\s\S]*?(<\/actions>|$)/gi, '').replace(/[*#_`>|]/g, '').replace(/❓/g, ' Question: ').replace(/[•▶🙋💡🔁📝💾🎓🔊]/gu, '').replace(/\n+/g, '. ').replace(/\s+/g, ' ').trim();
@@ -950,11 +962,12 @@ function ttsPlayer() {
   p.hidden = !(TTS.playing || (TTS.chunks.length && TTS.i < TTS.chunks.length));
   $('#ttsPlay').textContent = TTS.playing ? '⏸ Pause' : '▶ Continue';
   $('#ttsInfo').textContent = TTS.chunks.length ? `Reading ${Math.min(TTS.i + 1, TTS.chunks.length)} of ${TTS.chunks.length}` : '';
-  $('#ttsRate').textContent = TTS.rate + '×';
+  $('#ttsRate').textContent = TTS.rate + '×'; $('#ttsVoice').textContent = localStorage.getItem('sm_voice') === 'natural' ? '🗣 Natural' : '📱 Phone';
 }
 function ttsNext() {
   if (!TTS.playing) return ttsPlayer();
-  if (TTS.i >= TTS.chunks.length) { TTS.playing = false; TTS.chunks = []; ttsPlayer(); live.caption(''); const cb = TTS.onDone; TTS.onDone = null; cb && cb(); return; }
+  if (TTS.i >= TTS.chunks.length) { TTS.playing = false; TTS.chunks = []; TTS.pre = {}; ttsPlayer(); live.caption(''); const cb = TTS.onDone; TTS.onDone = null; cb && cb(); return; }
+  if (TTS.natural && navigator.onLine) return ttsNextNatural();
   const text = TTS.chunks[TTS.i], u = new SpeechSynthesisUtterance(text), v = pickVoice();
   if (v) u.voice = v; u.lang = v?.lang || 'en-GB'; u.rate = TTS.rate;
   let done = false; const go = () => { if (done) return; done = true; clearTimeout(guard); TTS.i++; ttsNext(); };
@@ -963,17 +976,30 @@ function ttsNext() {
   live.caption(text); ttsPlayer();
   try { speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { go(); }
 }
+async function ttsNextNatural() {
+  const i = TTS.i, text = TTS.chunks[i];
+  live.caption(text); ttsPlayer();
+  try {
+    const url = await ttsAudio(i); if (!TTS.playing || TTS.i !== i) return;
+    if (i + 1 < TTS.chunks.length) ttsAudio(i + 1).catch(() => {});
+    const a = TTS.audio = new Audio(url); a.playbackRate = TTS.rate;
+    a.onended = () => { if (TTS.audio === a && TTS.playing) { TTS.i++; ttsNext(); } };
+    a.onerror = () => { TTS.natural = false; ttsNext(); };
+    await a.play();
+  } catch (e) { if (TTS.i !== i) return; if (e?.name === 'NotAllowedError') { TTS.playing = false; ttsPlayer(); return toast('Tap ▶ Continue to start the voice'); } TTS.natural = false; toast(e.code ? e.message : 'Natural voice didn’t work on this phone. Using the phone voice.'); ttsNext(); }
+}
 function speak(text, onDone) {
   if (!('speechSynthesis' in window)) { toast('Read-aloud isn’t supported in this browser'); onDone && onDone(); return; }
   const clean = speakable(text), chunks = []; let buf = '';
-  for (const s of clean.match(/[^.!?]+[.!?]*/g) || [clean]) { if ((buf + s).length > 180 && buf) { chunks.push(buf.trim()); buf = s; } else buf += s; }
+  TTS.natural = localStorage.getItem('sm_voice') === 'natural'; const max = TTS.natural ? 450 : 180;
+  for (const s of clean.match(/[^.!?]+[.!?]*/g) || [clean]) { if ((buf + s).length > max && buf) { chunks.push(buf.trim()); buf = s; } else buf += s; }
   if (buf.trim()) chunks.push(buf.trim());
-  Object.assign(TTS, { chunks, i: 0, playing: true, onDone: onDone || null });
+  try { TTS.audio?.pause(); } catch (e) {} Object.assign(TTS, { chunks, i: 0, playing: true, onDone: onDone || null, pre: {}, audio: null });
   ttsNext();
 }
-function pauseSpeech() { TTS.playing = false; try { speechSynthesis.cancel(); } catch (e) {} ttsPlayer(); }
-function resumeSpeech() { if (!TTS.chunks.length) return; TTS.playing = true; ttsNext(); }
-function stopSpeech() { TTS.playing = false; TTS.chunks = []; TTS.onDone = null; try { speechSynthesis.cancel(); } catch (e) {} ttsPlayer(); }
+function pauseSpeech() { TTS.playing = false; try { speechSynthesis.cancel(); TTS.audio?.pause(); } catch (e) {} ttsPlayer(); }
+function resumeSpeech() { if (!TTS.chunks.length) return; TTS.playing = true; if (TTS.audio && TTS.natural && !TTS.audio.ended) { TTS.audio.play().catch(() => ttsNext()); ttsPlayer(); } else ttsNext(); }
+function stopSpeech() { TTS.playing = false; TTS.chunks = []; TTS.onDone = null; TTS.pre = {}; try { speechSynthesis.cancel(); TTS.audio?.pause(); } catch (e) {} TTS.audio = null; ttsPlayer(); }
 const SRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 function listen(onText, onFail) {
   if (!SRec) { toast('Voice input isn’t supported in this browser. Try Chrome.'); onFail && onFail('unsupported'); return null; }
@@ -1320,6 +1346,8 @@ function formSettings() {
   <li>Also check phone <b>Settings → Apps → ${navigator.userAgent.includes('OPR') ? 'Opera' : 'Chrome'} → Battery → Unrestricted</b> so reminders aren't delayed.</li>
   <li>Keep your phone's <b>notification volume</b> up (not only media volume).</li></ol></details>
   ${installEvt ? '<button class="btn ghost" data-act="install">📲 Install StudyMate as an app</button>' : `<p class="note" style="margin:0">${isStandalone() ? '✓ Installed as an app.' : 'To install: open your browser menu (⋮) and tap “Add to Home screen” or “Install app”.'}</p>`}</div></div>
+  <div class="card sec"><h3>🔊 Read-aloud voice</h3><p class="small muted" style="margin:6px 0 10px">The phone voice is free and works offline. The natural voice sounds more human but uses some of the shared free AI allowance (a few minutes of speech per person per day), then switches back to the phone voice.</p>
+  <div class="seg" style="margin:0">${[['phone', '📱 Phone voice'], ['natural', '🗣 Natural voice']].map(([k, t]) => `<button class="${(localStorage.getItem('sm_voice') || 'phone') === k ? 'on' : ''}" data-voicekind="${k}">${t}</button>`).join('')}</div><button class="link" data-voicetest>▶ Test the voice</button></div>
   <div class="card sec"><h3>🤖 Connect to Claude</h3><p class="small muted" style="margin:6px 0 10px">Let Claude (claude.ai) read your courses and notes and save questions, summaries and deadlines straight into StudyMate.</p>
   <div class="list"><button class="btn ghost" data-act="mcpKey">${meInfo?.hasMcp ? 'Make a new connector link' : 'Get my connector link'}</button>${meInfo?.hasMcp ? '<button class="link" data-act="mcpOff">Turn off my connector link</button>' : ''}</div></div>
   <div class="card sec"><h3>🔒 Account</h3><div class="small muted" style="margin:6px 0 10px">Signed in as <b>${esc(username)}</b>${meInfo?.owner ? ' (owner)' : ''}. Your data is private to your account and syncs to any phone you sign in on.</div>
@@ -1525,7 +1553,7 @@ function filesSection(c) {
   if (meInfo && !meInfo.files) return `<div class="sec"><header><h2>Files</h2></header><p class="muted small">File storage isn't switched on yet. ${meInfo.owner ? 'In Cloudflare, add an R2 bucket binding named FILES, then redeploy.' : 'Ask the app owner to switch it on.'}</p></div>`;
   const list = FILES.filter((f) => norm(f.course) === norm(c.code));
   const icon = (t) => (/pdf/.test(t) ? '📄' : /^image\//.test(t) ? '🖼' : /presentation|powerpoint/.test(t) ? '📊' : /word|document/.test(t) ? '📝' : '📎');
-  return `<div class="sec"><header><h2>Files</h2><button class="btn sm" data-upload="${c.id}">+ Upload</button></header>${list.length ? `<div class="list">${list.map((f) => `<div class="card row" style="gap:8px"><span style="font-size:24px">${icon(f.type)}</span><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</b><small class="muted">${fmtSize(f.size)} · ${f.mine ? (f.shared ? '👥 shared with class' : 'only you') : '👥 from @' + esc(f.username)}${D.filetext[f.id] ? (D.filetext[f.id].error ? ` · ⚠️ couldn't read: ${esc(D.filetext[f.id].error)}` : D.filetext[f.id].scanned ? ' · ⚠️ scanned' : ' · 🤖 AI can read') : canRead(f) ? ` · <button class="link" data-indexfile="${f.id}" style="padding:0;min-height:0;font-size:inherit">let AI read it</button>` : isOldOffice(f) ? ' · ⚠️ old format: save as .docx or PDF' : ''}</small></div><button class="btn sm ghost" data-openfile="${f.id}">📖 Read</button>${sample && (canRead(f) || /^image\//.test(f.type)) ? `<button class="x" data-qfile="${f.id}" title="Make questions" aria-label="Make questions from this file">✨</button>` : ''}${f.mine || meInfo?.owner ? `<button class="x" data-filemenu="${f.id}" aria-label="File options">⋯</button>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Keep PDFs, slides, photos and past questions here. Tick “share” to give them to the whole class. Tap ✨ on a file to turn it into a summary and questions.</p>'}</div>`;
+  return `<div class="sec"><header><h2>Files</h2><span class="chips">${list.length ? `<button class="btn sm line" data-offline="${esc(c.code)}" title="Save for offline">📥</button>` : ''}<button class="btn sm" data-upload="${c.id}">+ Upload</button></span></header>${list.length ? `<div class="list">${list.map((f) => `<div class="card row" style="gap:8px"><span style="font-size:24px">${icon(f.type)}</span><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</b><small class="muted">${fmtSize(f.size)}${offlineIds.has(f.id) ? ' · 📥 offline' : ''} · ${f.mine ? (f.shared ? '👥 shared with class' : 'only you') : '👥 from @' + esc(f.username)}${D.filetext[f.id] ? (D.filetext[f.id].error ? ` · ⚠️ couldn't read: ${esc(D.filetext[f.id].error)}` : D.filetext[f.id].scanned ? ' · ⚠️ scanned' : ' · 🤖 AI can read') : canRead(f) ? ` · <button class="link" data-indexfile="${f.id}" style="padding:0;min-height:0;font-size:inherit">let AI read it</button>` : isOldOffice(f) ? ' · ⚠️ old format: save as .docx or PDF' : ''}</small></div><button class="btn sm ghost" data-openfile="${f.id}">📖 Read</button>${sample && (canRead(f) || /^image\//.test(f.type)) ? `<button class="x" data-qfile="${f.id}" title="Make questions" aria-label="Make questions from this file">✨</button>` : ''}${f.mine || meInfo?.owner ? `<button class="x" data-filemenu="${f.id}" aria-label="File options">⋯</button>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Keep PDFs, slides, photos and past questions here. Tick “share” to give them to the whole class. Tap ✨ on a file to turn it into a summary and questions.</p>'}</div>`;
 }
 function uploadFile(file, code, shared, onProg) {
   return new Promise((res, rej) => {
@@ -1555,11 +1583,30 @@ function formUpload(cid) {
     };
   });
 }
+const OFF = 'studymate-files';
+let offlineIds = new Set(); try { offlineIds = new Set(JSON.parse(localStorage.getItem('sm_offline') || '[]')); } catch (e) {}
+const saveOfflineIds = () => { try { localStorage.setItem('sm_offline', JSON.stringify([...offlineIds])); } catch (e) {} };
 async function fetchFile(id) {
-  const r = await fetch('/api/files/' + id, { headers: { authorization: 'Bearer ' + token } });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not open the file');
-  const f = FILES.find((x) => x.id === id);
-  return new File([await r.blob()], f?.name || 'file', { type: f?.type || r.headers.get('content-type') || '' });
+  const f = FILES.find((x) => x.id === id), key = '/offline-file/' + id;
+  let blob = null, type = f?.type || '';
+  try {
+    const r = await fetch('/api/files/' + id, { headers: { authorization: 'Bearer ' + token } });
+    if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => ({}))).error || 'Could not open the file'), { http: true });
+    blob = await r.blob(); type = type || r.headers.get('content-type') || '';
+    try { const c = await caches.open(OFF); await c.put(key, new Response(blob, { headers: { 'content-type': type } })); offlineIds.add(id); saveOfflineIds(); } catch (e) {}
+  } catch (e) {
+    const hit = await caches.open(OFF).then((c) => c.match(key)).catch(() => null);
+    if (!hit) throw e.http ? e : new Error('You are offline and this file is not saved on this phone yet.');
+    blob = await hit.blob();
+  }
+  return new File([blob], f?.name || 'file', { type });
+}
+async function saveCourseOffline(code) {
+  const list = FILES.filter((f) => norm(f.course) === norm(code));
+  if (!list.length) return toast('No files in this course yet');
+  let n = 0; toast(`📥 Saving ${plural(list.length, 'file')} for offline…`);
+  for (const f of list) { try { await fetchFile(f.id); n++; } catch (e) {} }
+  toast(`📥 ${n} of ${plural(list.length, 'file')} saved on this phone for offline reading`); render(true);
 }
 async function openFile(id) {
   toast('Opening…');
@@ -1990,7 +2037,10 @@ document.addEventListener('click', async (e) => {
   if (d.course) return go('course-' + d.course);
   if (d.act) { const f = ACTS[d.act]; if (!f) return; const wasOpen = $('#sheet').classList.contains('on'); if (wasOpen) closeSheet(); setTimeout(() => f(d), wasOpen ? 260 : 0); return; }
   if (d.sugg) return aiPending ? null : sendChat(d.sugg);
+  if (d.voicekind) { try { localStorage.setItem('sm_voice', d.voicekind); } catch (e) {} TTS.natural = d.voicekind === 'natural'; return formSettings(); }
+  if ('voicetest' in d) { unlockSpeech(); return speak(`Hello${settings().name ? ' ' + settings().name : ''}! This is your StudyMate teacher. Let's learn something today.`); }
   if (d.teach) return teachAct(d.teach);
+  if (d.offline) return saveCourseOffline(d.offline);
   if (d.autofill) return autofillCourse(d.autofill);
   if (d.board) { const st = settings(); await save('settings', { ...st, id: 'main', board: d.board === 'on' }); if (d.board === 'on') { toast('You joined the leaderboard'); pushScore(); } else { await classDel('scores', norm(username).toLowerCase()); toast('You left the leaderboard'); } return render(true); }
   if (d.addpast) return formPast(d.addpast);
@@ -2061,6 +2111,7 @@ document.addEventListener('click', async (e) => {
 $('#addBtn').onclick = addMenu;
 $('#ttsPlay').onclick = () => (TTS.playing ? pauseSpeech() : resumeSpeech());
 $('#ttsStop').onclick = stopSpeech;
+$('#ttsVoice').onclick = () => { const nat = localStorage.getItem('sm_voice') !== 'natural'; try { localStorage.setItem('sm_voice', nat ? 'natural' : 'phone'); } catch (e) {} toast(nat ? '🗣 Natural voice: from the next message (uses some of the free AI allowance)' : '📱 Phone voice'); ttsPlayer(); };
 $('#ttsRate').onclick = () => { const r = [0.8, 1, 1.2, 1.4]; TTS.rate = r[(r.indexOf(TTS.rate) + 1) % r.length] || 1; try { localStorage.setItem('sm_rate', TTS.rate); } catch (e) {} ttsPlayer(); toast('Reading speed ' + TTS.rate + '×'); };
 $('#lvEnd').onclick = () => live.end();
 $('#lvPause').onclick = () => { if (TTS.playing) { pauseSpeech(); live.status('Paused', 'idle'); $('#lvPause').textContent = '▶ Resume'; } else if (TTS.chunks.length) { $('#lvPause').textContent = '⏸ Pause'; live.status('Teacher is speaking…', 'speak'); resumeSpeech(); } else { try { live.rec?.abort(); } catch (e) {} live.status('Paused. Tap 🎤 to talk.', 'idle'); } };
