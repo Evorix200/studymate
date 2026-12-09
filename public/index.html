@@ -166,6 +166,15 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 .spin{display:inline-block;width:16px;height:16px;border:2.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-3px}
 @keyframes sp{to{transform:rotate(360deg)}}
+.ttsbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(140px + env(safe-area-inset-bottom));z-index:45;display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 8px;box-shadow:0 8px 24px rgba(0,0,0,.18);max-width:94vw}.ttsbar[hidden]{display:none}.ttsbar span{padding:0 4px;white-space:nowrap}
+.live{position:fixed;inset:0;z-index:65;background:linear-gradient(160deg,#0135be,#062a7a);color:#fff;display:flex;flex-direction:column}.live[hidden]{display:none}
+.lvtop{display:flex;align-items:center;gap:8px;padding:14px 16px}.lvtop b{flex:1;font-size:17px}
+.lvmid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center}
+.lvav{width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.14);display:grid;place-items:center;font-size:56px;transition:transform .3s}
+.live[data-mode=speak] .lvav{animation:pulse 1.2s ease-in-out infinite}.live[data-mode=listen] .lvav{background:#11894a;animation:pulse .9s ease-in-out infinite}.live[data-mode=think] .lvav{opacity:.7}
+@keyframes pulse{50%{transform:scale(1.08)}}
+.lvst{font-weight:800;font-size:18px}.lvcap{font-size:19px;line-height:1.5;max-width:560px;min-height:3em;opacity:.95}.lvyou{font-size:15px;opacity:.85;max-width:560px}
+.lvbtns{display:flex;gap:8px;padding:14px 16px calc(18px + env(safe-area-inset-bottom))}.lvbtns .btn{flex:1}.live .btn.line{color:#fff;border-color:rgba(255,255,255,.5)}.live .btn:not(.line){background:#fff;color:#0135be}
 .reader{position:fixed;inset:0;z-index:55;background:var(--soft);display:flex;flex-direction:column}.reader[hidden]{display:none}
 .rdbar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--card);border-bottom:1px solid var(--line)}.rdbar b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rdbody{flex:1;overflow:auto;padding:8px 4px;-webkit-overflow-scrolling:touch}
@@ -200,6 +209,10 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
 <div class="toast" id="toast" role="status"></div>
+<div class="ttsbar" id="ttsBar" hidden><span id="ttsInfo" class="small"></span><button class="btn sm" id="ttsPlay">⏸ Pause</button><button class="btn sm line" id="ttsRate">1×</button><button class="btn sm line" id="ttsStop">⏹</button></div>
+<div class="live" id="live" hidden><div class="lvtop"><b id="lvTitle"></b><button class="x" id="lvEnd" aria-label="End live class" style="color:#fff">✕</button></div>
+<div class="lvmid"><div class="lvav">🎓</div><div id="lvStatus" class="lvst"></div><div id="lvCap" class="lvcap"></div><div id="lvYou" class="lvyou"></div></div>
+<div class="lvbtns"><button class="btn line" id="lvPause">⏸ Pause</button><button class="btn" id="lvMic">🎤 Talk</button><button class="btn line" id="lvNext">⏭ Next part</button></div></div>
 <div class="reader" id="reader" hidden><div class="rdbar"><button class="x" id="rdClose" aria-label="Close reader">←</button><b id="rdName"></b><span id="rdPage" class="small muted"></span></div>
 <div class="rdbody" id="rdBody"></div>
 <div class="rdtools" id="rdTools"><span id="rdZoom" class="chips"><button class="btn sm line" id="rdOut" aria-label="Zoom out">−</button><button class="btn sm line" id="rdIn" aria-label="Zoom in">+</button></span><button class="btn sm line" id="rdMode">Aa Text view</button><button class="btn sm" id="rdTeach">🎓 Teach me this</button><button class="btn sm ghost" id="rdAsk">🤖 Ask AI about this page</button><button class="btn sm ghost" id="rdQ">✨ Questions</button><a class="btn sm line" id="rdDl">⬇</a></div></div>
@@ -705,7 +718,7 @@ function renderAI(force) {
     v.innerHTML = segs + `<div class="row" style="margin-top:6px"><select id="aiC" aria-label="Course" style="flex:1;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card)"><option value="">All my courses</option>${courses().map((c) => `<option value="${c.id}" ${aiCourse === c.id ? 'selected' : ''}>${esc(c.code)}</option>`).join('')}</select><button class="btn sm line" id="aiHist">History</button><button class="btn sm" id="aiClear">+ New</button></div>
     <div class="msgs" id="msgs" aria-live="polite"></div>
     <form class="composer" id="aiF"><button type="button" class="iconbtn" id="aiPic" aria-label="Attach a PDF or photo">📎</button><input type="file" id="aiFile" accept="application/pdf,text/plain,.docx,.pptx${sampleImages ? ',image/*' : ''}" hidden><textarea id="aiT" rows="1" placeholder="Ask your tutor…"></textarea><button type="button" class="iconbtn" id="aiMic" aria-label="Speak" ${SRec ? '' : 'hidden'}>🎤</button><button class="btn" id="aiSend" aria-label="Send">➤</button></form>`;
-    $('#aiMic').onclick = () => { if (!aiPending) listen(); };
+    $('#aiMic').onclick = micOnce;
     $('#aiC').onchange = (e) => { aiCourse = e.target.value; const cur = D.chats[chatKey()]; if (cur && (cur.courseId || '') !== aiCourse) setChat(null); render(true); };
     $('#aiClear').onclick = () => { if (aiPending) return toast('Wait for the answer first'); setChat(null); renderMsgs(); toast('New chat. Your old chat is saved in History.'); };
     $('#aiHist').onclick = openHistory;
@@ -724,7 +737,7 @@ function renderMsgs() {
   const sugg = [`Explain the main ideas in ${c ? c.code : 'my courses'} simply`, `Quiz me with 5 questions on ${c ? c.code : 'AGE 305'}`, 'What should I study today?', c ? `Make 10 flashcards for ${c.code} and save them` : 'Help me make a weekly study plan'];
   const cur = D.chats[chatKey()], teach = cur?.mode === 'teach';
   const lessonHead = teach ? `<div class="card" style="padding:10px 14px"><div class="row sb"><b>${esc((cur.title || '').replace(/^🎓\s*/, '🎓 '))}</b><span class="pill">Part ${Math.min((cur.step || 0) + 1, cur.plan.length)} of ${cur.plan.length}</span></div><div class="prog" style="margin-top:8px"><i style="width:${Math.round(((cur.step || 0) + 1) / cur.plan.length * 100)}%"></i></div><div class="small muted" style="margin-top:6px">Now: ${esc(cur.plan[Math.min(cur.step || 0, cur.plan.length - 1)]?.title || '')}</div></div>` : '';
-  const tbar = teach && !aiPending ? `<div class="tbar">${(cur.step || 0) >= cur.plan.length - 1 ? '<button class="btn sm" data-teach="next">🏁 Summary</button>' : '<button class="btn sm" data-teach="next">▶ Next part</button>'}<button class="btn sm ghost" data-teach="simpler">🙋 Simpler</button><button class="btn sm ghost" data-teach="example">💡 Example</button><button class="btn sm ghost" data-teach="repeat">🔁 Repeat</button><button class="btn sm ghost" data-teach="quiz">📝 Quiz me</button><button class="btn sm ghost" data-teach="save">💾 Save questions</button><button class="btn sm line" data-teach="voice">${cur.voice ? '🔊 Voice on' : '🔇 Voice off'}</button></div>` : '';
+  const tbar = teach && !aiPending ? `<div class="tbar">${(cur.step || 0) >= cur.plan.length - 1 ? '<button class="btn sm" data-teach="next">🏁 Summary</button>' : '<button class="btn sm" data-teach="next">▶ Next part</button>'}<button class="btn sm ghost" data-teach="simpler">🙋 Simpler</button><button class="btn sm ghost" data-teach="example">💡 Example</button><button class="btn sm ghost" data-teach="repeat">🔁 Repeat</button><button class="btn sm ghost" data-teach="quiz">📝 Quiz me</button><button class="btn sm ghost" data-teach="save">💾 Save questions</button><button class="btn sm line" data-teach="voice">${cur.voice ? '🔊 Voice on' : '🔇 Voice off'}</button><button class="btn sm green" data-teach="live">🎙 Live class</button></div>` : '';
   box.innerHTML = lessonHead + (msgs.length ? msgs.map((m, i) => m.role === 'tool' ? `<div class="msg tool">✓ ${esc(m.content)}</div>` : `<div class="msg ${m.role === 'user' ? 'u' : 'a'}">${m.role === 'user' ? esc(m.content) : md(m.content) + `<div><button class="spk" data-speak="${i}" aria-label="Read aloud">🔊</button><button class="spk" data-teach="stop" aria-label="Stop reading">⏹</button></div>`}</div>`).join('') + tbar
     : `<div class="empty"><p>Hi${settings().name ? ' ' + esc(settings().name) : ''}! I'm your study tutor. I know your courses, class notes and deadlines. I can explain topics, quiz you, and save questions or deadlines for you.</p></div><div class="sugg">${sugg.map((x) => `<button data-sugg="${esc(x)}">${esc(x)}</button>`).join('')}</div>`)
     + (aiPending && aiPending.key === chatKey() ? `<div class="msg a" id="pend">${aiPending.text ? md(aiPending.text) : '<span class="spin"></span>'}</div>` : '');
@@ -840,6 +853,7 @@ function renderTeachSetup(v, segs) {
   <label>Teaching style<select name="style">${Object.entries(T_STYLE).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
   <label>How much detail<select name="len"><option value="short">Quick, short parts</option><option value="normal" selected>Normal</option><option value="deep">Detailed</option></select></label>
   <label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="voice" checked style="width:22px;min-height:22px"> 🔊 Read the lesson aloud to me</label>
+  ${SRec ? '<label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="live" style="width:22px;min-height:22px"> 🎙 Live class: the teacher talks and listens to my answers</label>' : ''}
   <button class="btn" id="tGo">🎓 Start the lesson</button><p class="note" id="tSt"></p></form></div>
   ${lessons.length ? `<div class="sec"><header><h2>Continue a lesson</h2></header><div class="list">${lessons.map((l) => `<button class="tool" data-contlesson="${l.id}"><span class="i">🎓</span><span><b>${esc((l.title || 'Lesson').replace(/^🎓\s*/, ''))}</b><small>${esc(course(l.courseId)?.code || '')} · part ${Math.min((l.step || 0) + 1, (l.plan || []).length)} of ${(l.plan || []).length}</small></span></button>`).join('')}</div></div>` : ''}`;
   const f = $('#teachF'), fill = () => { const opts = teachSources(f.c.value); $('#tSrc').innerHTML = opts.map(([v2, t]) => `<option value="${esc(v2)}" ${teachPre?.src === v2 ? 'selected' : ''}>${esc(t)}</option>`).join(''); $('#tTopic').hidden = $('#tSrc').value !== 'topic'; };
@@ -847,7 +861,7 @@ function renderTeachSetup(v, segs) {
   f.onsubmit = async (e) => {
     e.preventDefault(); const st = $('#tSt'), btn = $('#tGo'); unlockSpeech();
     btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Preparing your lesson…';
-    try { await startLesson({ c: f.c.value, src: f.src.value, topic: f.topic.value.trim(), style: f.style.value, len: f.len.value, voice: f.voice.checked }, (m) => (st.textContent = m)); }
+    try { await startLesson({ c: f.c.value, src: f.src.value, topic: f.topic.value.trim(), style: f.style.value, len: f.len.value, voice: f.voice.checked, live: !!f.live?.checked }, (m) => (st.textContent = m)); }
     catch (er) { st.textContent = aiErr(er); btn.disabled = false; btn.textContent = '🎓 Start the lesson'; }
   };
 }
@@ -876,6 +890,7 @@ async function startLesson(o, status) {
   setChat(uid()); aiCourse = c.id; aiTab = 'chat';
   await save('chats', { id: chatId, mode: 'teach', courseId: c.id, title: '🎓 ' + title, created: Date.now(), plan, step: 0, style: o.style, len: o.len, voice: o.voice, topic: topic || '', att: srcText ? [{ name: srcName, text: srcText.slice(0, 60000) }] : [], messages: [] });
   render(true);
+  if (o.live) return live.start();
   sendChat(`Let's start. Teach me part 1: ${plan[0].title}`);
 }
 function teacherSys(cur, text) {
@@ -902,6 +917,7 @@ async function teachAct(a) {
   const cur = D.chats[chatId]; if (!cur || cur.mode !== 'teach') return;
   if (a === 'voice') { const on = !cur.voice; await save('chats', { ...cur, voice: on }); if (!on) stopSpeech(); else unlockSpeech(); toast(on ? '🔊 I’ll read the lesson aloud' : '🔇 Read-aloud off'); return renderMsgs(); }
   if (a === 'stop') { stopSpeech(); return; }
+  if (a === 'live') return live.start();
   if (aiPending) return toast('Wait for the teacher to finish');
   unlockSpeech();
   const k = cur.step || 0, last = k >= cur.plan.length - 1;
@@ -913,33 +929,98 @@ async function teachAct(a) {
   const say = { simpler: 'Please explain this part again in simpler words.', example: 'Give me another real-life example for this part.', repeat: 'Please repeat the main points of this part briefly.', quiz: 'Quiz me on what we have covered so far.', save: `Save 8 practice questions (mix of multiple choice and flashcards) from this lesson to ${course(cur.courseId)?.code || 'this course'}.` }[a];
   if (say) sendChat(say);
 }
-/* read aloud + talk */
+/* read aloud + talk (sentence-by-sentence so Android keeps going) */
 let speechReady = false;
+const TTS = { chunks: [], i: 0, playing: false, onDone: null, rate: +(localStorage.getItem('sm_rate') || 1) };
 function unlockSpeech() { try { if (!speechReady && 'speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); speechReady = true; } } catch (e) {} }
-function stopSpeech() { try { speechSynthesis.cancel(); } catch (e) {} }
 function pickVoice() { try { const vs = speechSynthesis.getVoices(); return vs.find((v) => /en[-_]NG/i.test(v.lang)) || vs.find((v) => /en[-_]GB/i.test(v.lang) && /female|google/i.test(v.name)) || vs.find((v) => /en[-_](GB|US)/i.test(v.lang)) || vs.find((v) => /^en/i.test(v.lang)) || null; } catch (e) { return null; } }
-function speak(text) {
-  if (!('speechSynthesis' in window)) return toast('Read-aloud isn’t supported in this browser');
-  stopSpeech();
-  const clean = String(text).replace(/<actions>[\s\S]*?(<\/actions>|$)/gi, '').replace(/[*#_`>|]/g, '').replace(/❓/g, ' Question: ').replace(/•/g, '').replace(/\n+/g, '. ').replace(/\s+/g, ' ');
-  const chunks = []; let buf = '';
-  for (const s of clean.match(/[^.!?]+[.!?]*/g) || [clean]) { if ((buf + s).length > 200 && buf) { chunks.push(buf); buf = s; } else buf += s; }
-  if (buf.trim()) chunks.push(buf);
-  const v = pickVoice(), rate = +(localStorage.getItem('sm_rate') || 1);
-  for (const ch of chunks) { const u = new SpeechSynthesisUtterance(ch.trim()); if (v) u.voice = v; u.lang = v?.lang || 'en-GB'; u.rate = rate; speechSynthesis.speak(u); }
+const speakable = (t) => String(t).replace(/<actions>[\s\S]*?(<\/actions>|$)/gi, '').replace(/[*#_`>|]/g, '').replace(/❓/g, ' Question: ').replace(/[•▶🙋💡🔁📝💾🎓🔊]/gu, '').replace(/\n+/g, '. ').replace(/\s+/g, ' ').trim();
+function ttsPlayer() {
+  const p = $('#ttsBar'); if (!p) return;
+  p.hidden = !(TTS.playing || (TTS.chunks.length && TTS.i < TTS.chunks.length));
+  $('#ttsPlay').textContent = TTS.playing ? '⏸ Pause' : '▶ Continue';
+  $('#ttsInfo').textContent = TTS.chunks.length ? `Reading ${Math.min(TTS.i + 1, TTS.chunks.length)} of ${TTS.chunks.length}` : '';
+  $('#ttsRate').textContent = TTS.rate + '×';
 }
+function ttsNext() {
+  if (!TTS.playing) return ttsPlayer();
+  if (TTS.i >= TTS.chunks.length) { TTS.playing = false; TTS.chunks = []; ttsPlayer(); live.caption(''); const cb = TTS.onDone; TTS.onDone = null; cb && cb(); return; }
+  const text = TTS.chunks[TTS.i], u = new SpeechSynthesisUtterance(text), v = pickVoice();
+  if (v) u.voice = v; u.lang = v?.lang || 'en-GB'; u.rate = TTS.rate;
+  let done = false; const go = () => { if (done) return; done = true; clearTimeout(guard); TTS.i++; ttsNext(); };
+  u.onend = go; u.onerror = (e) => { if (e.error === 'interrupted' || e.error === 'canceled') return; go(); };
+  const guard = setTimeout(go, 4000 + text.length * 120 / TTS.rate); // Android sometimes never fires onend
+  live.caption(text); ttsPlayer();
+  try { speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { go(); }
+}
+function speak(text, onDone) {
+  if (!('speechSynthesis' in window)) { toast('Read-aloud isn’t supported in this browser'); onDone && onDone(); return; }
+  const clean = speakable(text), chunks = []; let buf = '';
+  for (const s of clean.match(/[^.!?]+[.!?]*/g) || [clean]) { if ((buf + s).length > 180 && buf) { chunks.push(buf.trim()); buf = s; } else buf += s; }
+  if (buf.trim()) chunks.push(buf.trim());
+  Object.assign(TTS, { chunks, i: 0, playing: true, onDone: onDone || null });
+  ttsNext();
+}
+function pauseSpeech() { TTS.playing = false; try { speechSynthesis.cancel(); } catch (e) {} ttsPlayer(); }
+function resumeSpeech() { if (!TTS.chunks.length) return; TTS.playing = true; ttsNext(); }
+function stopSpeech() { TTS.playing = false; TTS.chunks = []; TTS.onDone = null; try { speechSynthesis.cancel(); } catch (e) {} ttsPlayer(); }
 const SRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-function listen() {
-  if (!SRec) return toast('Voice typing isn’t supported in this browser. Try Chrome.');
-  stopSpeech();
+function listen(onText, onFail) {
+  if (!SRec) { toast('Voice input isn’t supported in this browser. Try Chrome.'); onFail && onFail('unsupported'); return null; }
   const r = new SRec(); r.lang = 'en-NG'; r.interimResults = true; r.maxAlternatives = 1;
-  const ta = $('#aiT'), mic = $('#aiMic'); let final = '';
-  mic?.classList.add('on'); toast('🎤 Listening… speak now');
-  r.onresult = (e) => { let t = ''; for (const res of e.results) { t += res[0].transcript; if (res.isFinal) final = t; } if (ta) ta.value = t; };
-  r.onerror = (e) => { mic?.classList.remove('on'); if (e.error === 'not-allowed') toast('Allow the microphone for StudyMate in your browser settings'); else if (e.error !== 'no-speech' && e.error !== 'aborted') toast('Voice error: ' + e.error); };
-  r.onend = () => { mic?.classList.remove('on'); const t = (final || ta?.value || '').trim(); if (t && !aiPending) { ta.value = ''; sendChat(t); } };
-  try { r.start(); } catch (e) { mic?.classList.remove('on'); }
+  let final = '', heard = '';
+  r.onresult = (e) => { let t = ''; for (const res of e.results) { t += res[0].transcript; if (res.isFinal) final = t; } heard = t; live.heard(t); const ta = $('#aiT'); if (ta && !live.on) ta.value = t; };
+  r.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { toast('Allow the microphone for StudyMate (browser or phone settings)'); onFail && onFail('denied'); } else if (e.error === 'no-speech') onFail && onFail('silence'); };
+  r.onend = () => { $('#aiMic')?.classList.remove('on'); const t = (final || heard).trim(); if (t) onText(t); else if (!r._failed) onFail && onFail('silence'); };
+  const of = onFail; onFail = (why) => { if (r._failed) return; r._failed = true; of && of(why); };
+  try { r.start(); $('#aiMic')?.classList.add('on'); } catch (e) { onFail('busy'); }
+  return r;
 }
+function micOnce() { // normal chat mic
+  if (aiPending) return; stopSpeech(); toast('🎤 Listening… speak now');
+  listen((t) => { const ta = $('#aiT'); if (ta) ta.value = ''; sendChat(t); }, () => {});
+}
+
+/* ---------- 🎙 live class: the teacher talks, asks, listens, carries on ---------- */
+const live = {
+  on: false, rec: null, misses: 0,
+  el: (id) => $('#lv' + id),
+  status(t, mode) { if (!this.on) return; this.el('Status').textContent = t; $('#live').dataset.mode = mode || ''; },
+  caption(t) { if (this.on) this.el('Cap').textContent = t; },
+  heard(t) { if (this.on) this.el('You').textContent = t ? '🗣 ' + t : ''; },
+  start() {
+    const cur = D.chats[chatId]; if (!cur || cur.mode !== 'teach') return toast('Start a lesson first');
+    if (!SRec) return toast('Live class needs voice input, which this browser doesn’t support. Try Chrome.');
+    unlockSpeech(); this.on = true; this.misses = 0; $('#live').hidden = false;
+    this.el('Title').textContent = (cur.title || '').replace(/^🎓\s*/, '');
+    const lastA = [...(cur.messages || [])].reverse().find((m) => m.role === 'assistant');
+    if (!cur.messages?.length) { this.status('Starting the class…', 'think'); sendChat(`Let's start. Teach me part 1: ${cur.plan[0].title}`); }
+    else if (lastA) this.say(lastA.content); else this.listenNow();
+  },
+  end() { this.on = false; try { this.rec?.abort(); } catch (e) {} stopSpeech(); $('#live').hidden = true; renderMsgs(); },
+  say(text) { if (!this.on) return; this.status('Teacher is speaking…', 'speak'); this.heard(''); speak(text, () => this.listenNow()); },
+  listenNow() {
+    if (!this.on) return;
+    this.status('Your turn — answer, ask, or say “next”', 'listen');
+    this.rec = listen((t) => this.handle(t), (why) => {
+      if (!this.on) return;
+      if (why === 'denied' || why === 'unsupported') return this.status('Microphone blocked. Allow it, then tap 🎤', 'idle');
+      if (++this.misses <= 2) return setTimeout(() => this.listenNow(), 400);
+      this.misses = 0; this.status('I’m waiting. Tap 🎤 when you’re ready to talk.', 'idle');
+    });
+  },
+  handle(t) {
+    if (!this.on) return; this.misses = 0;
+    const s = t.toLowerCase().trim();
+    const cmd = /^(next|continue|go on|next part|move on|okay next|ok next)\b/.test(s) ? 'next' : /\b(repeat|say (it|that) again)\b/.test(s) && s.length < 40 ? 'repeat' : /\b(simpler|i don'?t understand|explain again|too hard)\b/.test(s) && s.length < 60 ? 'simpler' : /^(give me an |another )?example/.test(s) ? 'example' : /^(quiz me|test me|ask me questions)/.test(s) ? 'quiz' : /^(stop|pause|end( the)? class|that'?s all)\b/.test(s) ? 'stop' : '';
+    if (cmd === 'stop') return this.end();
+    this.status('Thinking…', 'think');
+    if (cmd) teachAct(cmd); else sendChat(t);
+  },
+  onReply(text) { if (this.on) this.say(text); },
+  onError(msg) { if (this.on) this.status(msg, 'idle'); },
+};
+
 function aiContext(cid) {
   const cs = cid ? [course(cid)].filter(Boolean) : courses(), ids = new Set(cs.map((c) => c.id));
   const L = [`Today is ${new Date().toDateString()}. Student's name: ${settings().name || 'unknown'}. Programme: Agricultural Education, 300 level, 2026/2027 session.`, 'COURSES:'];
@@ -1012,10 +1093,11 @@ async function sendChat(text) {
       } catch (e) { notes = ["Couldn't save that automatically. Try: “save these as flashcards for AGE 305”."]; }
     }
     msgs = [...msgs, ...notes.map((t) => ({ role: 'tool', content: t })), { role: 'assistant', content: clean.slice(0, 6000) }];
-    if (D.chats[key]?.voice ?? cur.voice) speak(clean);
+    if (live.on) live.onReply(clean); else if (D.chats[key]?.voice ?? cur.voice) speak(clean);
   } catch (e) {
     const m = e?.name === 'AbortError' ? 'Stopped.' : e?.message || 'Sorry, something went wrong. Please try again.';
     msgs = [...msgs, { role: 'assistant', content: m }];
+    live.onError(m);
   }
   aiPending = null; aiAbort = null;
   await save('chats', { ...cur, ...(D.chats[key] ? { step: D.chats[key].step, voice: D.chats[key].voice } : {}), messages: msgs.slice(-50) });
@@ -1739,6 +1821,13 @@ document.addEventListener('click', async (e) => {
   if (d.next !== undefined) return grade(d.next === '1');
 });
 $('#addBtn').onclick = addMenu;
+$('#ttsPlay').onclick = () => (TTS.playing ? pauseSpeech() : resumeSpeech());
+$('#ttsStop').onclick = stopSpeech;
+$('#ttsRate').onclick = () => { const r = [0.8, 1, 1.2, 1.4]; TTS.rate = r[(r.indexOf(TTS.rate) + 1) % r.length] || 1; try { localStorage.setItem('sm_rate', TTS.rate); } catch (e) {} ttsPlayer(); toast('Reading speed ' + TTS.rate + '×'); };
+$('#lvEnd').onclick = () => live.end();
+$('#lvPause').onclick = () => { if (TTS.playing) { pauseSpeech(); live.status('Paused', 'idle'); $('#lvPause').textContent = '▶ Resume'; } else if (TTS.chunks.length) { $('#lvPause').textContent = '⏸ Pause'; live.status('Teacher is speaking…', 'speak'); resumeSpeech(); } else { try { live.rec?.abort(); } catch (e) {} live.status('Paused. Tap 🎤 to talk.', 'idle'); } };
+$('#lvMic').onclick = () => { if (aiPending) return; stopSpeech(); try { live.rec?.abort(); } catch (e) {} $('#lvPause').textContent = '⏸ Pause'; setTimeout(() => live.listenNow(), 250); };
+$('#lvNext').onclick = () => { if (aiPending) return; stopSpeech(); try { live.rec?.abort(); } catch (e) {} live.status('Thinking…', 'think'); teachAct('next'); };
 $('#rdClose').onclick = closeReader;
 $('#rdIn').onclick = () => { if (!RD?.pdf) return; RD.zoom = Math.min(3, RD.zoom + 0.25); renderReader(RD.cur); };
 $('#rdOut').onclick = () => { if (!RD?.pdf) return; RD.zoom = Math.max(0.5, RD.zoom - 0.25); renderReader(RD.cur); };
