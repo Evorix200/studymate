@@ -56,7 +56,7 @@ async function ensureSchema(db) {
     db.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)'),
   ]);
   // columns added after the first version
-  for (const sql of ['ALTER TABLE docs ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN recovery TEXT']) {
+  for (const sql of ['ALTER TABLE docs ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN recovery TEXT', 'ALTER TABLE users ADD COLUMN mcp_key TEXT']) {
     try { await db.prepare(sql).run(); } catch (e) { /* already there */ }
   }
   ready = true;
@@ -247,6 +247,132 @@ async function runReminders(env, force) {
   return { users: users.length, queued };
 }
 
+
+/* ---------------- Claude connector (remote MCP) ---------------- */
+// URL: https://YOUR-SITE/mcp/<personal key>. The key is created in the app (Settings → Connect to Claude).
+const nowDate = (env) => new Date(Date.now() + +(env.TZ_OFFSET_MIN || 60) * 60000).toISOString().slice(0, 10);
+const nrm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+async function userDocs(db, uid, lists) {
+  const { results } = await db.prepare(`SELECT list, id, data FROM docs WHERE user_id = ? AND deleted = 0 AND list IN (${lists.map(() => '?').join(',')})`).bind(uid, ...lists).all();
+  const L = Object.fromEntries(lists.map((l) => [l, []]));
+  for (const r of results) L[r.list].push(JSON.parse(r.data));
+  return L;
+}
+async function putDoc(db, uid, list, obj) {
+  obj = { ...obj, id: obj.id || randomHex(8), updated: Date.now() };
+  await db.prepare('INSERT INTO docs (user_id, list, id, data, updated, deleted) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT(user_id, list, id) DO UPDATE SET data = excluded.data, updated = excluded.updated, deleted = 0').bind(uid, list, obj.id, JSON.stringify(obj), Date.now()).run();
+  return obj;
+}
+async function courseByCode(db, uid, code) {
+  const { courses } = await userDocs(db, uid, ['courses']);
+  const c = courses.find((x) => nrm(x.code) === nrm(code));
+  if (!c) throw new Error(`No course "${code}". Courses: ${courses.map((x) => x.code).join(', ') || 'none yet'}`);
+  return c;
+}
+const S = (props, req) => ({ type: 'object', properties: props, required: req || [] });
+const Q_SCHEMA = { type: 'array', items: S({ type: { type: 'string', enum: ['flash', 'mcq', 'calc'] }, topic: { type: 'string' }, q: { type: 'string' }, a: { type: 'string', description: 'Correct answer. For mcq it must exactly equal one of the options.' }, options: { type: 'array', items: { type: 'string' } }, steps: { type: 'array', items: { type: 'string' }, description: 'Worked steps for calc questions' } }, ['q', 'a']) };
+const MCP_TOOLS = [
+  { name: 'get_overview', description: "Get the student's StudyMate overview: courses (code, title, topics and which are covered), weekly timetable, upcoming deadlines (own and class-shared), number of saved questions and quiz averages per course. Call this first.", inputSchema: S({}) },
+  { name: 'get_course_notes', description: "Get a course's class notes (class log) and saved summaries/formulas, newest first.", inputSchema: S({ course: { type: 'string', description: 'Course code, e.g. AGE 305' } }, ['course']) },
+  { name: 'get_weak_spots', description: 'Get the questions the student has missed most, optionally for one course.', inputSchema: S({ course: { type: 'string' } }) },
+  { name: 'add_questions', description: 'Save practice questions (flashcards, multiple choice, calculations) to a course. They appear in Practice and come back in Review until learned.', inputSchema: S({ course: { type: 'string' }, questions: Q_SCHEMA }, ['course', 'questions']) },
+  { name: 'add_summary', description: "Save a summary (and optional formulas) to a course's Summaries & formulas section.", inputSchema: S({ course: { type: 'string' }, title: { type: 'string' }, summary: { type: 'string' }, formulas: { type: 'array', items: S({ name: { type: 'string' }, formula: { type: 'string' }, meaning: { type: 'string' } }, ['formula']) } }, ['course', 'title', 'summary']) },
+  { name: 'add_class_note', description: "Add a note to a course's class log.", inputSchema: S({ course: { type: 'string' }, topic: { type: 'string' }, notes: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD, default today' } }, ['course', 'topic']) },
+  { name: 'add_topics', description: "Add topics to a course's topic checklist (skips ones already there).", inputSchema: S({ course: { type: 'string' }, topics: { type: 'array', items: { type: 'string' } } }, ['course', 'topics']) },
+  { name: 'add_deadline', description: 'Add an assignment, test or exam. Set share_with_class to give it to every classmate on StudyMate.', inputSchema: S({ course: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string', enum: ['assignment', 'test', 'exam', 'other'] }, date: { type: 'string', description: 'YYYY-MM-DD' }, time: { type: 'string', description: 'HH:MM 24h, optional' }, share_with_class: { type: 'boolean' } }, ['course', 'title', 'kind', 'date']) },
+];
+async function mcpCall(env, user, name, a) {
+  const db = env.DB, uid = user.id;
+  if (name === 'get_overview') {
+    const L = await userDocs(db, uid, ['courses', 'classes', 'items', 'cards', 'quizzes', 'settings']);
+    const { results: sh } = await db.prepare("SELECT data, username FROM shared WHERE kind = 'items' AND deleted = 0").all();
+    const code = (id) => L.courses.find((c) => c.id === id)?.code || '';
+    const D = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], t = nowDate(env);
+    const done = L.settings.find((s) => s.id === 'main')?.classDone || {};
+    const deadlines = [...L.items.filter((i) => !i.done).map((i) => ({ course: code(i.courseId), title: i.title, kind: i.kind, date: i.date, time: i.time || undefined })),
+      ...sh.map((r) => ({ ...JSON.parse(r.data), by: r.username })).filter((i) => !done[i.id]).map((i) => ({ course: i.course, title: i.title, kind: i.kind, date: i.date, time: i.time || undefined, shared_by: i.by }))]
+      .filter((i) => i.date >= t).sort((x, y) => x.date.localeCompare(y.date));
+    return { today: t, student: user.username, courses: L.courses.map((c) => { const qz = L.quizzes.filter((q) => q.courseId === c.id).slice(-10); return { code: c.code, title: c.title || '', topics: (c.topics || []).map((x) => (x.done ? '✓ ' : '') + x.title), questions_saved: L.cards.filter((x) => x.courseId === c.id).length, quiz_average: qz.length ? Math.round(qz.reduce((s, q) => s + q.pct, 0) / qz.length) : null }; }),
+      timetable: L.classes.map((c) => `${D[c.day]} ${c.start}-${c.end} ${c.label || code(c.courseId)}${c.venue ? ' @ ' + c.venue : ''}`), deadlines };
+  }
+  if (name === 'get_course_notes') {
+    const c = await courseByCode(db, uid, a.course);
+    const L = await userDocs(db, uid, ['logs', 'mats']);
+    return { course: c.code, title: c.title || '', class_log: L.logs.filter((l) => l.courseId === c.id).sort((x, y) => y.date.localeCompare(x.date)).map((l) => ({ date: l.date, topic: l.topic, notes: l.notes })),
+      summaries: L.mats.filter((m) => m.courseId === c.id).map((m) => ({ title: m.title, summary: m.summary, formulas: m.formulas })) };
+  }
+  if (name === 'get_weak_spots') {
+    const L = await userDocs(db, uid, ['cards', 'courses']);
+    const c = a.course ? await courseByCode(db, uid, a.course) : null;
+    return { weak: L.cards.filter((x) => (!c || x.courseId === c.id) && x.wrong).sort((x, y) => (y.wrong - (y.right || 0)) - (x.wrong - (x.right || 0))).slice(0, 25).map((x) => ({ course: L.courses.find((k) => k.id === x.courseId)?.code, topic: x.topic, q: x.q, a: x.a, missed: x.wrong, right: x.right || 0 })) };
+  }
+  if (name === 'add_questions') {
+    const c = await courseByCode(db, uid, a.course); let n = 0;
+    for (const q of (a.questions || []).slice(0, 60)) {
+      if (!q?.q || !q?.a) continue;
+      let type = ['flash', 'mcq', 'calc'].includes(q.type) ? q.type : 'flash', options = type === 'mcq' && Array.isArray(q.options) ? q.options.map(String).slice(0, 6) : undefined;
+      if (options && !options.includes(String(q.a))) options.push(String(q.a));
+      if (type === 'mcq' && !options?.length) type = 'flash';
+      await putDoc(db, uid, 'cards', { courseId: c.id, topic: String(q.topic || '').slice(0, 80), type, q: String(q.q), a: String(q.a), options, steps: Array.isArray(q.steps) && q.steps.length ? q.steps.map(String) : undefined, box: 1, next: nowDate(env), right: 0, wrong: 0, via: 'claude' });
+      n++;
+    }
+    return { saved: n, course: c.code };
+  }
+  if (name === 'add_summary') {
+    const c = await courseByCode(db, uid, a.course);
+    await putDoc(db, uid, 'mats', { courseId: c.id, title: String(a.title).slice(0, 80), summary: String(a.summary).slice(0, 4000), formulas: (a.formulas || []).filter((f) => f?.formula).slice(0, 30).map((f) => ({ name: String(f.name || ''), formula: String(f.formula), meaning: String(f.meaning || '') })) });
+    return { saved: true, course: c.code };
+  }
+  if (name === 'add_class_note') {
+    const c = await courseByCode(db, uid, a.course);
+    await putDoc(db, uid, 'logs', { courseId: c.id, date: /^\d{4}-\d{2}-\d{2}$/.test(a.date || '') ? a.date : nowDate(env), topic: String(a.topic).slice(0, 120), notes: String(a.notes || '').slice(0, 20000) });
+    return { saved: true, course: c.code };
+  }
+  if (name === 'add_topics') {
+    const c = await courseByCode(db, uid, a.course);
+    const have = new Set((c.topics || []).map((t) => t.title.toLowerCase()));
+    const add = (a.topics || []).map((t) => String(t).trim()).filter((t) => t && !have.has(t.toLowerCase())).slice(0, 60);
+    await putDoc(db, uid, 'courses', { ...c, topics: [...(c.topics || []), ...add.map((title) => ({ id: randomHex(6), title, done: false }))] });
+    return { added: add.length, course: c.code };
+  }
+  if (name === 'add_deadline') {
+    const c = await courseByCode(db, uid, a.course);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(a.date || '')) throw new Error('date must be YYYY-MM-DD');
+    const v = { title: String(a.title).slice(0, 100), kind: ['assignment', 'test', 'exam', 'other'].includes(a.kind) ? a.kind : 'other', date: a.date, time: /^\d{2}:\d{2}$/.test(a.time || '') ? a.time : '' };
+    if (a.share_with_class) { const id = randomHex(8); await db.prepare('INSERT INTO shared (kind, id, user_id, username, data, updated, deleted) VALUES (?, ?, ?, ?, ?, ?, 0)').bind('items', id, uid, user.username, JSON.stringify({ ...v, id, course: c.code }), Date.now()).run(); return { saved: true, shared_with_class: true }; }
+    await putDoc(db, uid, 'items', { ...v, courseId: c.id, done: false });
+    return { saved: true, course: c.code };
+  }
+  throw new Error('Unknown tool ' + name);
+}
+async function handleMCP(request, env, key) {
+  if (request.method === 'GET' || request.method === 'DELETE') return new Response('Method not allowed', { status: 405, headers: { allow: 'POST' } });
+  if (request.method !== 'POST') return new Response(null, { status: 204 });
+  if (!env.DB) return fail('Database not connected', 500);
+  await ensureSchema(env.DB);
+  const row = await env.DB.prepare('SELECT id, username FROM users WHERE mcp_key = ?').bind(await sha256(key)).first();
+  if (!row) return json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'This StudyMate connector link is not valid any more. Make a new one in StudyMate → Settings → Connect to Claude.' } }, 401);
+  const user = { id: row.id, username: row.username };
+  let body; try { body = await request.json(); } catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400); }
+  const one = async (m) => {
+    if (!m || m.id === undefined || m.id === null) return null; // notification
+    const ok = (result) => ({ jsonrpc: '2.0', id: m.id, result });
+    if (m.method === 'initialize') return ok({ protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'StudyMate', version: '1.0.0' }, instructions: "StudyMate is the student's study app. Call get_overview first. Use the exact course codes it returns. Save things only when the student asks." });
+    if (m.method === 'ping') return ok({});
+    if (m.method === 'tools/list') return ok({ tools: MCP_TOOLS });
+    if (m.method === 'tools/call') {
+      try { const out = await mcpCall(env, user, m.params?.name, m.params?.arguments || {}); return ok({ content: [{ type: 'text', text: JSON.stringify(out, null, 1) }] }); }
+      catch (e) { return ok({ content: [{ type: 'text', text: 'Error: ' + e.message }], isError: true }); }
+    }
+    if (m.method === 'resources/list') return ok({ resources: [] });
+    if (m.method === 'prompts/list') return ok({ prompts: [] });
+    return { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } };
+  };
+  if (Array.isArray(body)) { const out = (await Promise.all(body.map(one))).filter(Boolean); return out.length ? json(out) : new Response(null, { status: 202 }); }
+  const out = await one(body);
+  return out ? json(out) : new Response(null, { status: 202 });
+}
+
 /* ---------------- routes ---------------- */
 async function api(request, env, path, ctx) {
   if (!env.DB) return fail('Database not connected. Add the D1 binding named DB.', 500);
@@ -303,9 +429,9 @@ async function api(request, env, path, ctx) {
   if (path === 'logout' && method === 'POST') { await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.tokenHash).run(); return json({ ok: true }); }
   if (path === 'me' && method === 'GET') {
     const u = await db.prepare('SELECT n FROM ai_usage WHERE user_id = ? AND day = ?').bind(user.id, today()).first();
-    const rec = await db.prepare('SELECT recovery FROM users WHERE id = ?').bind(user.id).first();
+    const rec = await db.prepare('SELECT recovery, mcp_key FROM users WHERE id = ?').bind(user.id).first();
     const free = typeof env.AI?.run === 'function';
-    return json({ username: user.username, owner: isOwner(env, user), hasRecovery: !!rec?.recovery, files: !!env.FILES, ai: { claude: !!env.ANTHROPIC_API_KEY, free, vision: free || !!env.ANTHROPIC_API_KEY, used: u?.n || 0, limit: +(env.AI_DAILY_LIMIT || 80) } });
+    return json({ username: user.username, owner: isOwner(env, user), hasRecovery: !!rec?.recovery, hasMcp: !!rec?.mcp_key, files: !!env.FILES, ai: { claude: !!env.ANTHROPIC_API_KEY, free, vision: free || !!env.ANTHROPIC_API_KEY, used: u?.n || 0, limit: +(env.AI_DAILY_LIMIT || 80) } });
   }
   if (path === 'password' && method === 'POST') {
     const { old, password } = await readBody(request, 10000);
@@ -316,6 +442,8 @@ async function api(request, env, path, ctx) {
     return json({ ok: true });
   }
   if (path === 'recovery' && method === 'POST') return json({ recovery: await setRecovery(db, user.id) });
+  if (path === 'mcp-key' && method === 'POST') { const k = 'sm_' + randomHex(24); await db.prepare('UPDATE users SET mcp_key = ? WHERE id = ?').bind(await sha256(k), user.id).run(); return json({ url: `${url.origin}/mcp/${k}` }); }
+  if (path === 'mcp-key' && method === 'DELETE') { await db.prepare('UPDATE users SET mcp_key = NULL WHERE id = ?').bind(user.id).run(); return json({ ok: true }); }
   if (path === 'admin/users' && method === 'GET') {
     if (!isOwner(env, user)) return fail('Only the owner can do this.', 403);
     const { results } = await db.prepare('SELECT username, created FROM users ORDER BY created').all();
@@ -440,6 +568,8 @@ async function api(request, env, path, ctx) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const mk = url.pathname.match(/^\/mcp\/(sm_[a-f0-9]{48})\/?$/);
+    if (mk) { try { return await handleMCP(request, env, mk[1]); } catch (e) { console.log(e.stack || e.message); return fail('Server error', 500); } }
     if (url.pathname.startsWith('/api/')) {
       try { return await api(request, env, url.pathname.slice(5).replace(/\/+$/, ''), ctx); }
       catch (e) { console.log(e.stack || e.message); return fail(e.status ? e.message : 'Server error. Please try again.', e.status || 500, e.code); }

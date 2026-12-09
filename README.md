@@ -81,6 +81,14 @@ Reminders are checked whenever anyone uses the app. To make them arrive even whe
 1. Add a `CRON_KEY` secret (above) and redeploy.
 2. Create a free account at **cron-job.org** and add a job that calls `https://YOUR-SITE.pages.dev/api/cron?key=YOUR_CRON_KEY` every 15 minutes.
 
+## Connect StudyMate to Claude
+Each person can link their own StudyMate to Claude (claude.ai), so Claude can read their courses and notes and save questions, summaries, class notes, topics and deadlines into the app.
+1. In StudyMate, go to **Settings → Connect to Claude → Get my connector link** and copy the link.
+2. In Claude, go to **Settings → Connectors → Add custom connector**. Name it **StudyMate**, paste the link, and tap **Add**.
+3. In a chat, turn StudyMate on and ask, for example, "make 15 questions for AGE 305 from this PDF and save them to StudyMate".
+
+Keep the link private. Making a new link turns the old one off.
+
 ## Passwords
 - When someone creates an account, they get a **recovery code**. If they forget their password, they tap **Forgot?** on the sign-in screen.
 - Anyone can get a new recovery code or change their password in **Settings**.

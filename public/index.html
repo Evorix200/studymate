@@ -972,6 +972,8 @@ function formSettings() {
   <div class="card sec"><h3>🔔 Reminders & app</h3><p class="small muted" style="margin:6px 0 10px">Get a notification before each class, the morning a deadline is due (and the day before), and at your reading time.</p>
   <div class="list"><button class="btn ${pushState === 'on' ? 'line' : ''}" data-act="pushOn">${pushState === 'on' ? '✓ Reminders are on for this phone' : 'Turn on reminders for this phone'}</button>${pushState === 'on' ? '<button class="btn ghost" data-act="pushTest">Send a test reminder</button><button class="link" data-act="pushOff">Turn off on this phone</button>' : ''}
   ${installEvt ? '<button class="btn ghost" data-act="install">📲 Install StudyMate as an app</button>' : `<p class="note" style="margin:0">${isStandalone() ? '✓ Installed as an app.' : 'To install: open your browser menu (⋮) and tap “Add to Home screen” or “Install app”.'}</p>`}</div></div>
+  <div class="card sec"><h3>🤖 Connect to Claude</h3><p class="small muted" style="margin:6px 0 10px">Let Claude (claude.ai) read your courses and notes and save questions, summaries and deadlines straight into StudyMate.</p>
+  <div class="list"><button class="btn ghost" data-act="mcpKey">${meInfo?.hasMcp ? 'Make a new connector link' : 'Get my connector link'}</button>${meInfo?.hasMcp ? '<button class="link" data-act="mcpOff">Turn off my connector link</button>' : ''}</div></div>
   <div class="card sec"><h3>🔒 Account</h3><div class="small muted" style="margin:6px 0 10px">Signed in as <b>${esc(username)}</b>${meInfo?.owner ? ' (owner)' : ''}. Your data is private to your account and syncs to any phone you sign in on.</div>
   <div class="list"><button class="btn ghost" data-act="changePw">Change password</button><button class="btn ghost" data-act="newRecovery">${meInfo && !meInfo.hasRecovery ? '⚠️ Create a recovery code' : 'Get a new recovery code'}</button>${meInfo?.owner ? '<button class="btn ghost" data-act="adminUsers">Classmates: reset a password</button>' : ''}</div>
   ${aiInfo ? `<p class="small muted" style="margin:10px 0 0">AI today: ${aiInfo.used || 0} of ${aiInfo.limit} requests used${lastProvider ? ` · last answer from ${lastProvider === 'claude' ? 'Claude (backup)' : 'free AI'}` : ''}.</p>` : ''}
@@ -1239,6 +1241,19 @@ async function adminUsers() {
   });
 }
 
+/* ---------- Claude connector ---------- */
+async function mcpKey() {
+  try {
+    const { url } = await api('mcp-key', { method: 'POST' }); if (meInfo) meInfo.hasMcp = true;
+    openSheet(`${head('Your Claude connector link')}<p class="small">Keep this link private: anyone with it can read and add to your StudyMate. Making a new link turns the old one off.</p>
+    <div class="card" style="font:600 13px/1.4 ui-monospace,Menlo,monospace;overflow-wrap:anywhere;margin:10px 0">${esc(url)}</div><button class="btn wide" data-copylink>Copy link</button>
+    <ol class="small" style="padding-left:18px;margin:14px 0 0"><li>Open <b>claude.ai</b> → <b>Settings → Connectors</b> (or Customize → Connectors).</li><li>Tap <b>Add custom connector</b>.</li><li>Name: <b>StudyMate</b>. URL: paste this link. Tap <b>Add</b>.</li><li>In a chat, turn StudyMate on in the tools menu and ask e.g. “Make 15 questions for AGE 305 from this PDF and save them to StudyMate”.</li></ol>`, (b) => {
+      $('[data-copylink]', b).onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { toast('Copy failed. Press and hold the link to copy it.'); } };
+    });
+  } catch (e) { toast(e.message); }
+}
+async function mcpOff() { try { await api('mcp-key', { method: 'DELETE' }); if (meInfo) meInfo.hasMcp = false; toast('Connector link turned off'); formSettings(); } catch (e) { toast(e.message); } }
+
 /* ---------- installable app + push reminders ---------- */
 let swReg = null, pushState = 'off', installEvt = null;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -1276,6 +1291,7 @@ const ACTS = {
   quiz: (d) => formQuiz(d.c), review: (d) => startSession({ mode: 'review', courseId: d.c, count: 30 }),
   flash: (d) => { lib = { c: d.c || '', t: '', q: '' }; pTab = 'cards'; session = null; go('practice'); },
   pushOn: () => pushOn(), pushOff: () => pushOff(), pushTest: () => pushTest(), install: () => installApp(), changePw: () => formChangePw(), newRecovery: () => newRecoveryCode(), adminUsers: () => adminUsers(),
+  mcpKey: () => mcpKey(), mcpOff: () => mcpOff(),
   setup: () => setupTimetable(), loadSample: () => loadSample(), removeSample: () => removeSample(), explainTopic: () => formExplainTopic(),
   studyPlan: () => askAI('Look at my deadlines, topics not yet covered and weak spots. What should I study today and for how long? Give me a short plan.', ''),
 };
