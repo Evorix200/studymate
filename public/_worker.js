@@ -15,7 +15,7 @@
 //   CRON_KEY           optional secret: lets an outside scheduler call /api/cron?key=...
 //   TZ_OFFSET_MIN      optional, minutes ahead of UTC for reminders, default 60 (Nigeria)
 
-const LISTS = new Set(['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats']);
+const LISTS = new Set(['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats', 'reminders']);
 const SHARED_KINDS = new Set(['items', 'packs', 'courseinfo']);
 const SESSION_DAYS = 60;
 const MAX_FILE = 25 * 1024 * 1024;
@@ -54,6 +54,7 @@ async function ensureSchema(db) {
     db.prepare('CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)'),
     db.prepare('CREATE TABLE IF NOT EXISTS sent (k TEXT PRIMARY KEY, at INTEGER NOT NULL)'),
     db.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS snoozes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, due INTEGER NOT NULL)'),
   ]);
   // columns added after the first version
   for (const sql of ['ALTER TABLE docs ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN recovery TEXT', 'ALTER TABLE users ADD COLUMN mcp_key TEXT']) {
@@ -203,6 +204,7 @@ async function runReminders(env, force) {
   await db.prepare("INSERT INTO kv (k, v) VALUES ('lastrun', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(String(Date.now())).run();
   const { results: subs } = await db.prepare('SELECT endpoint, user_id FROM push_subs').all();
   if (!subs.length) return { users: 0 };
+  const { results: snz } = await db.prepare('SELECT id, user_id, title, body FROM snoozes WHERE due <= ?').bind(Date.now()).all();
   const off = +(env.TZ_OFFSET_MIN || 60);
   const local = new Date(Date.now() + off * 60000);
   const date = local.toISOString().slice(0, 10), dow = local.getUTCDay(), mins = local.getUTCHours() * 60 + local.getUTCMinutes();
@@ -213,18 +215,27 @@ async function runReminders(env, force) {
   let queued = 0;
   const { results: sharedItems } = await db.prepare("SELECT id, data FROM shared WHERE kind = 'items' AND deleted = 0").all();
   for (const uid of users) {
-    const { results } = await db.prepare("SELECT list, id, data FROM docs WHERE user_id = ? AND deleted = 0 AND list IN ('classes','items','plan','courses','settings')").bind(uid).all();
-    const L = { classes: [], items: [], plan: [], courses: {}, settings: {} };
+    const { results } = await db.prepare("SELECT list, id, data FROM docs WHERE user_id = ? AND deleted = 0 AND list IN ('classes','items','plan','courses','settings','reminders')").bind(uid).all();
+    const L = { classes: [], items: [], plan: [], reminders: [], courses: {}, settings: {} };
     for (const r of results) { const d = JSON.parse(r.data); if (r.list === 'courses') L.courses[r.id] = d; else if (r.list === 'settings') L.settings = d; else L[r.list].push(d); }
     const classDone = L.settings.classDone || {}, classHidden = L.settings.classHidden || {};
     const items = [...L.items.filter((i) => !i.done), ...sharedItems.map((r) => JSON.parse(r.data)).filter((i) => !classDone[i.id] && !classHidden[i.id])];
     const code = (i) => i.course || L.courses[i.courseId]?.code || '';
-    const msgs = [];
-    for (const c of L.classes) {
-      const s = toMin(c.start) - mins;
-      if (+c.day === dow && s > 0 && s <= 35) msgs.push({ k: `c:${uid}:${c.id}:${date}`, title: `${c.label || L.courses[c.courseId]?.code || 'Class'} at ${fmt12(c.start)}`, body: `Starts in ${s} minutes${c.venue ? ' · ' + c.venue : ''}` });
+    const msgs = [], pref = L.settings.remind || {};
+    const lead = pref.classLead === undefined ? 30 : +pref.classLead, morning = toMin(pref.morning || '07:00');
+    for (const r of L.reminders) {
+      if (r.on === false || !r.time) continue;
+      const rep = r.repeat || 'once';
+      const today = rep === 'once' ? r.date === date : rep === 'daily' ? true : rep === 'weekdays' ? dow >= 1 && dow <= 5 : (r.days || []).map(Number).includes(dow);
+      const t = toMin(r.time);
+      if (today && mins >= t && mins < t + 20) msgs.push({ k: `u:${uid}:${r.id}:${date}:${r.time}`, title: `⏰ ${r.title || 'Reminder'}`, body: r.note || `${L.courses[r.courseId]?.code ? L.courses[r.courseId].code + ' · ' : ''}${fmt12(r.time)}` });
     }
-    if (mins >= 7 * 60) {
+    for (const n of snz.filter((x) => x.user_id === uid)) msgs.push({ k: `s:${n.id}`, title: n.title, body: n.body, snooze: n.id });
+    for (const c of lead > 0 ? L.classes : []) {
+      const s = toMin(c.start) - mins;
+      if (+c.day === dow && s > 0 && s <= lead + 5) msgs.push({ k: `c:${uid}:${c.id}:${date}`, title: `${c.label || L.courses[c.courseId]?.code || 'Class'} at ${fmt12(c.start)}`, body: `Starts in ${s} minutes${c.venue ? ' · ' + c.venue : ''}` });
+    }
+    if (pref.deadlines !== false && mins >= morning) {
       for (const i of items) {
         if (i.date === date) msgs.push({ k: `d0:${uid}:${i.id}:${date}`, title: `Due today: ${i.title}`, body: `${code(i)}${i.time ? ' at ' + fmt12(i.time) : ''}` });
         else if (i.date === tomorrow) msgs.push({ k: `d1:${uid}:${i.id}:${date}`, title: `Due tomorrow: ${i.title}`, body: code(i) });
@@ -232,12 +243,13 @@ async function runReminders(env, force) {
     }
     const readAt = toMin(L.settings.readAt || '19:00');
     const plan = L.plan.filter((p) => p.date === date && !p.done);
-    if (plan.length && mins >= readAt && mins < readAt + 60) msgs.push({ k: `r:${uid}:${date}`, title: 'Time to read', body: plan.map((p) => `${L.courses[p.courseId]?.code || ''} ${p.text}`).join(' · ').slice(0, 160) });
+    if (pref.reading !== false && plan.length && mins >= readAt && mins < readAt + 60) msgs.push({ k: `r:${uid}:${date}`, title: 'Time to read', body: plan.map((p) => `${L.courses[p.courseId]?.code || ''} ${p.text}`).join(' · ').slice(0, 160) });
     let any = false;
     for (const m of msgs) {
       if (await db.prepare('SELECT 1 FROM sent WHERE k = ?').bind(m.k).first()) continue;
       await db.prepare('INSERT OR IGNORE INTO sent (k, at) VALUES (?, ?)').bind(m.k, Date.now()).run();
       await db.prepare('INSERT INTO notes (user_id, title, body, created) VALUES (?, ?, ?, ?)').bind(uid, m.title, m.body, Date.now()).run();
+      if (m.snooze) await db.prepare('DELETE FROM snoozes WHERE id = ?').bind(m.snooze).run();
       any = true; queued++;
     }
     if (any) for (const s of subs.filter((x) => x.user_id === uid)) { try { await sendPush(db, s.endpoint, vapid); } catch (e) { console.log('push', e.message); } }
@@ -279,6 +291,7 @@ const MCP_TOOLS = [
   { name: 'add_summary', description: "Save a summary (and optional formulas) to a course's Summaries & formulas section.", inputSchema: S({ course: { type: 'string' }, title: { type: 'string' }, summary: { type: 'string' }, formulas: { type: 'array', items: S({ name: { type: 'string' }, formula: { type: 'string' }, meaning: { type: 'string' } }, ['formula']) } }, ['course', 'title', 'summary']) },
   { name: 'add_class_note', description: "Add a note to a course's class log.", inputSchema: S({ course: { type: 'string' }, topic: { type: 'string' }, notes: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD, default today' } }, ['course', 'topic']) },
   { name: 'add_topics', description: "Add topics to a course's topic checklist (skips ones already there).", inputSchema: S({ course: { type: 'string' }, topics: { type: 'array', items: { type: 'string' } } }, ['course', 'topics']) },
+  { name: 'add_reminder', description: "Add a reminder (alarm) that notifies the student's phone. repeat: once (needs date), daily, weekdays, or weekly (needs days: 0=Sun … 6=Sat).", inputSchema: S({ title: { type: 'string' }, time: { type: 'string', description: 'HH:MM 24h, Nigeria time' }, repeat: { type: 'string', enum: ['once', 'daily', 'weekdays', 'weekly'] }, date: { type: 'string', description: 'YYYY-MM-DD, for once' }, days: { type: 'array', items: { type: 'integer' } }, note: { type: 'string' }, course: { type: 'string' } }, ['title', 'time', 'repeat']) },
   { name: 'add_deadline', description: 'Add an assignment, test or exam. Set share_with_class to give it to every classmate on StudyMate.', inputSchema: S({ course: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string', enum: ['assignment', 'test', 'exam', 'other'] }, date: { type: 'string', description: 'YYYY-MM-DD' }, time: { type: 'string', description: 'HH:MM 24h, optional' }, share_with_class: { type: 'boolean' } }, ['course', 'title', 'kind', 'date']) },
 ];
 async function mcpCall(env, user, name, a) {
@@ -334,6 +347,14 @@ async function mcpCall(env, user, name, a) {
     const add = (a.topics || []).map((t) => String(t).trim()).filter((t) => t && !have.has(t.toLowerCase())).slice(0, 60);
     await putDoc(db, uid, 'courses', { ...c, topics: [...(c.topics || []), ...add.map((title) => ({ id: randomHex(6), title, done: false }))] });
     return { added: add.length, course: c.code };
+  }
+  if (name === 'add_reminder') {
+    if (!/^\d{2}:\d{2}$/.test(a.time || '')) throw new Error('time must be HH:MM');
+    const repeat = ['once', 'daily', 'weekdays', 'weekly'].includes(a.repeat) ? a.repeat : 'once';
+    if (repeat === 'once' && !/^\d{4}-\d{2}-\d{2}$/.test(a.date || '')) throw new Error('date (YYYY-MM-DD) is needed for a one-time reminder');
+    const c = a.course ? await courseByCode(db, uid, a.course) : null;
+    await putDoc(db, uid, 'reminders', { title: String(a.title).slice(0, 100), note: String(a.note || '').slice(0, 200), time: a.time, repeat, date: repeat === 'once' ? a.date : '', days: repeat === 'weekly' ? (a.days || []).map(Number).filter((d) => d >= 0 && d <= 6) : [], courseId: c?.id || '', on: true });
+    return { saved: true, note: 'The student needs reminders turned on in StudyMate Settings on their phone.' };
   }
   if (name === 'add_deadline') {
     const c = await courseByCode(db, uid, a.course);
@@ -420,6 +441,15 @@ async function api(request, env, path, ctx) {
     const { results } = await db.prepare('SELECT id, title, body FROM notes WHERE user_id = ? ORDER BY id').bind(sub.user_id).all();
     if (results.length) await db.prepare('DELETE FROM notes WHERE user_id = ? AND id <= ?').bind(sub.user_id, results[results.length - 1].id).run();
     return json({ notes: results.map((n) => ({ title: n.title, body: n.body })) });
+  }
+
+  if (path === 'push/snooze' && method === 'POST') {
+    const { endpoint, title, body, minutes } = await readBody(request, 5000);
+    const sub = await db.prepare('SELECT user_id FROM push_subs WHERE endpoint = ?').bind(String(endpoint || '')).first();
+    if (!sub) return fail('Unknown subscription', 404);
+    const m = Math.min(120, Math.max(1, +minutes || 10));
+    await db.prepare('INSERT INTO snoozes (user_id, title, body, due) VALUES (?, ?, ?, ?)').bind(sub.user_id, String(title || 'Reminder').slice(0, 120), String(body || '').slice(0, 300), Date.now() + m * 60000).run();
+    return json({ ok: true, due_in_minutes: m });
   }
 
   const user = await currentUser(request, db);

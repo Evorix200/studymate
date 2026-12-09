@@ -77,9 +77,11 @@ Each person opens **Settings (⚙) → Turn on reminders for this phone**, and c
 - the morning a deadline is due, and the day before
 - at your reading time when you have reading planned
 
-Reminders are checked whenever anyone uses the app. To make them arrive even when nobody has opened it:
+You can also add your own reminders in **Planner → My reminders**: one-time, every day, Mon–Fri, or chosen days of the week. Notifications stay on screen, vibrate, and have **Snooze 10 min** and **Done** buttons. To make them loud, see **Settings → Make reminders LOUD**.
+
+Reminders are checked whenever anyone uses the app. To make them arrive **on time** even when nobody has it open:
 1. Add a `CRON_KEY` secret (above) and redeploy.
-2. Create a free account at **cron-job.org** and add a job that calls `https://YOUR-SITE.pages.dev/api/cron?key=YOUR_CRON_KEY` every 15 minutes.
+2. Create a free account at **cron-job.org** and add a job that calls `https://YOUR-SITE.pages.dev/api/cron?key=YOUR_CRON_KEY` **every minute**.
 
 ## Connect StudyMate to Claude
 Each person can link their own StudyMate to Claude (claude.ai), so Claude can read their courses and notes and save questions, summaries, class notes, topics and deadlines into the app.

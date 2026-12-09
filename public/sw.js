@@ -1,12 +1,19 @@
 // StudyMate service worker: works offline and shows reminders.
-const CACHE = 'studymate-v2';
+const CACHE = 'studymate-v3';
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/img/logo.webp', '/img/icon-192.png'])).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/api/')) return;
+  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/api/') || u.pathname.startsWith('/mcp/')) return;
   e.respondWith(fetch(e.request).then((r) => { if (r.ok && !r.redirected) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, cp)); } return r; })
     .catch(() => caches.match(e.request).then((r) => r || caches.match('/'))));
+});
+const NOTE_OPTS = (n) => ({
+  body: n.body, icon: '/img/icon-192.png', badge: '/img/icon-192.png',
+  tag: 'sm-' + n.title + '-' + Date.now(), renotify: true, requireInteraction: true, silent: false,
+  vibrate: [600, 250, 600, 250, 600, 250, 1200],
+  data: { title: n.title, body: n.body },
+  actions: [{ action: 'snooze', title: '⏰ Snooze 10 min' }, { action: 'done', title: '✓ Done' }],
 });
 self.addEventListener('push', (e) => {
   e.waitUntil((async () => {
@@ -17,10 +24,21 @@ self.addEventListener('push', (e) => {
       notes = (await r.json()).notes || [];
     } catch (err) {}
     if (!notes.length) notes = [{ title: 'StudyMate', body: 'Open StudyMate to see what is coming up.' }];
-    for (const n of notes.slice(0, 4)) await self.registration.showNotification(n.title, { body: n.body, icon: '/img/icon-192.png', badge: '/img/icon-192.png', tag: n.title });
+    for (const n of notes.slice(0, 4)) await self.registration.showNotification(n.title, NOTE_OPTS(n));
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const w of wins) w.postMessage({ type: 'alarm', notes });
   })());
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  if (e.action === 'done') return;
+  if (e.action === 'snooze') {
+    e.waitUntil((async () => {
+      const sub = await self.registration.pushManager.getSubscription();
+      const d = e.notification.data || {};
+      await fetch('/api/push/snooze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: sub && sub.endpoint, title: '⏰ ' + String(d.title || 'Reminder').replace(/^⏰\s*/, ''), body: d.body || '', minutes: 10 }) }).catch(() => {});
+    })());
+    return;
+  }
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => { for (const w of ws) if ('focus' in w) return w.focus(); return self.clients.openWindow('/'); }));
 });

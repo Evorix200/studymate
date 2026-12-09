@@ -220,7 +220,7 @@ const MY_COURSES = ['AGE 301', 'AGE 303', 'AGE 305', 'AGE 307', 'AGE 309', 'UIL 
 const MY_CLASSES = [[1, 'AGE 305', '12:00', '14:00'], [1, 'UIL AGE 301', '13:00', '17:00', 'UIL AGE 301 & 303', 'UIL AGE 303'], [2, 'AGE 301', '10:00', '12:00'], [2, 'AGE 303', '12:00', '14:00'], [2, 'UIL AGE 305', '14:00', '16:00'], [4, 'AGE 307', '12:00', '14:00'], [4, 'AGE 309', '14:00', '16:00']];
 
 /* storage: your account on the StudyMate server, with an offline copy on this phone */
-const LISTS = ['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats'];
+const LISTS = ['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats', 'reminders'];
 const D = Object.fromEntries(LISTS.map((l) => [l, {}]));
 let mode = 'loading', sample = null, sampleImages = false, aiInfo = null, lastProvider = '';
 let token = null, username = '';
@@ -786,6 +786,7 @@ function renderPlanner() {
   const v = $('#v-planner'), cls = Object.values(D.classes);
   const exams = openItems().filter((i) => i.kind === 'exam' || i.kind === 'test');
   v.innerHTML = `<header class="row sb"><h1>Planner</h1><button class="btn sm ghost" data-act="calendar">📅 Phone calendar</button></header>
+  ${remindersSection()}
   <div class="sec"><header><h2>Exams & tests</h2><button class="link" data-act="addItem" data-kind="exam">+ Add</button></header>
   ${exams.length ? `<div class="list">${exams.map((e) => { const plan = Object.values(D.plan).filter((p) => p.itemId === e.id);
     return `<div class="card exam"><img src="img/exam.webp" alt=""><div><div class="cd">${esc(countdown(e.date))}</div><b>${esc(e.title)}</b><div class="small muted">${esc(course(e.courseId)?.code || '')} · ${esc(fmtDate(e.date))}${e.time ? ' ' + esc(fmtTime(e.time)) : ''}</div>
@@ -865,7 +866,7 @@ const needCourse = () => { if (!courses().length) { toast('Add your courses firs
 
 function addMenu() {
   openSheet(`${head('Add')}<div class="menu">
-  ${[['addLog', '✎', 'Class note', 'What was taught today'], ['material', '✨', 'Notes → questions', 'Paste, snap or upload material'], ['addItem', '!', 'Deadline', 'Assignment, test or exam'], ['addCard', 'Q', 'Flashcard', 'Your own question and answer'], ['addClass', 'T', 'Class', 'Add to your weekly timetable'], ['addCourse', '+', 'Course', 'A new course']].map(([a, i, t, s]) => `<button data-act="${a}"><span class="i">${i}</span><span><b>${t}</b><small>${s}</small></span></button>`).join('')}</div>`);
+  ${[['addReminder', '⏰', 'Reminder', 'Your own alarm: study time, submit work…'], ['addLog', '✎', 'Class note', 'What was taught today'], ['material', '✨', 'Notes → questions', 'Paste, snap or upload material'], ['addItem', '!', 'Deadline', 'Assignment, test or exam'], ['addCard', 'Q', 'Flashcard', 'Your own question and answer'], ['addClass', 'T', 'Class', 'Add to your weekly timetable'], ['addCourse', '+', 'Course', 'A new course']].map(([a, i, t, s]) => `<button data-act="${a}"><span class="i">${i}</span><span><b>${t}</b><small>${s}</small></span></button>`).join('')}</div>`);
 }
 function formCourse(c) {
   c = c || { id: uid(), code: '', title: '', color: Object.keys(COLORS)[courses().length % 8], topics: [] };
@@ -966,11 +967,22 @@ function formQuiz(cid) {
   });
 }
 function formSettings() {
-  const s = settings();
-  openSheet(`${head('Settings')}<form class="f"><label>Your first name<input name="name" value="${esc(s.name || '')}"></label><label>Usual reading time (for calendar)<input type="time" name="readAt" value="${esc(s.readAt || '19:00')}"></label><button class="btn">Save</button></form>
+  const s = settings(), rm = s.remind || {};
+  openSheet(`${head('Settings')}<form class="f"><label>Your first name<input name="name" value="${esc(s.name || '')}"></label><label>Usual reading time<input type="time" name="readAt" value="${esc(s.readAt || '19:00')}"></label>
+  <h3 style="margin-top:6px">Automatic reminders</h3>
+  <label>Before each class<select name="classLead">${[['0', 'Off'], ['10', '10 minutes before'], ['15', '15 minutes before'], ['30', '30 minutes before'], ['60', '1 hour before'], ['120', '2 hours before']].map(([v, t]) => `<option value="${v}" ${String(rm.classLead ?? 30) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+  <label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="deadlines" ${rm.deadlines !== false ? 'checked' : ''} style="width:22px;min-height:22px"> Deadlines: the day before and on the day, at <input type="time" name="morning" value="${esc(rm.morning || '07:00')}" style="width:auto;min-height:38px;padding:4px 8px"></label>
+  <label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="reading" ${rm.reading !== false ? 'checked' : ''} style="width:22px;min-height:22px"> “Time to read” at my reading time</label>
+  <button class="btn">Save</button></form>
   <div class="list sec" style="margin-top:20px"><button class="btn ghost" data-act="setup">Load my 2026/2027 courses & timetable</button><button class="btn ghost" data-act="loadSample">Load sample questions (AGE 305)</button>${hasSample() ? '<button class="btn line" data-act="removeSample">Remove sample content</button>' : ''}</div>
   <div class="card sec"><h3>🔔 Reminders & app</h3><p class="small muted" style="margin:6px 0 10px">Get a notification before each class, the morning a deadline is due (and the day before), and at your reading time.</p>
   <div class="list"><button class="btn ${pushState === 'on' ? 'line' : ''}" data-act="pushOn">${pushState === 'on' ? '✓ Reminders are on for this phone' : 'Turn on reminders for this phone'}</button>${pushState === 'on' ? '<button class="btn ghost" data-act="pushTest">Send a test reminder</button><button class="link" data-act="pushOff">Turn off on this phone</button>' : ''}
+  <details style="margin-top:4px"><summary class="link" style="padding:0">🔊 Make reminders LOUD (do this once)</summary><ol class="small" style="padding-left:18px;margin:8px 0 0">
+  <li>Turn reminders on, then tap <b>Send a test reminder</b>.</li>
+  <li>When it appears, <b>press and hold</b> the notification → tap <b>⚙ / Settings</b> (or “All categories”).</li>
+  <li>Set <b>Sound</b> to a loud ringtone (an alarm-style one works best), turn on <b>Pop on screen</b>, <b>Vibration</b> and <b>Override Do Not Disturb</b> if shown.</li>
+  <li>Also check phone <b>Settings → Apps → ${navigator.userAgent.includes('OPR') ? 'Opera' : 'Chrome'} → Battery → Unrestricted</b> so reminders aren't delayed.</li>
+  <li>Keep your phone's <b>notification volume</b> up (not only media volume).</li></ol></details>
   ${installEvt ? '<button class="btn ghost" data-act="install">📲 Install StudyMate as an app</button>' : `<p class="note" style="margin:0">${isStandalone() ? '✓ Installed as an app.' : 'To install: open your browser menu (⋮) and tap “Add to Home screen” or “Install app”.'}</p>`}</div></div>
   <div class="card sec"><h3>🤖 Connect to Claude</h3><p class="small muted" style="margin:6px 0 10px">Let Claude (claude.ai) read your courses and notes and save questions, summaries and deadlines straight into StudyMate.</p>
   <div class="list"><button class="btn ghost" data-act="mcpKey">${meInfo?.hasMcp ? 'Make a new connector link' : 'Get my connector link'}</button>${meInfo?.hasMcp ? '<button class="link" data-act="mcpOff">Turn off my connector link</button>' : ''}</div></div>
@@ -978,7 +990,7 @@ function formSettings() {
   <div class="list"><button class="btn ghost" data-act="changePw">Change password</button><button class="btn ghost" data-act="newRecovery">${meInfo && !meInfo.hasRecovery ? '⚠️ Create a recovery code' : 'Get a new recovery code'}</button>${meInfo?.owner ? '<button class="btn ghost" data-act="adminUsers">Classmates: reset a password</button>' : ''}</div>
   ${aiInfo ? `<p class="small muted" style="margin:10px 0 0">AI today: ${aiInfo.used || 0} of ${aiInfo.limit} requests used${lastProvider ? ` · last answer from ${lastProvider === 'claude' ? 'Claude (backup)' : 'free AI'}` : ''}.</p>` : ''}
   <button class="btn line wide" style="margin-top:12px" data-signout>Sign out</button></div>`, (b) => {
-    $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); await save('settings', { ...s, id: 'main', name: f.get('name').trim(), readAt: f.get('readAt') }); closeSheet(); toast('Saved'); };
+    $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); await save('settings', { ...s, id: 'main', name: f.get('name').trim(), readAt: f.get('readAt'), remind: { classLead: +f.get('classLead'), deadlines: !!f.get('deadlines'), reading: !!f.get('reading'), morning: f.get('morning') || '07:00' } }); closeSheet(); toast('Saved'); };
   });
 }
 
@@ -1129,6 +1141,12 @@ async function exportCalendar() {
   for (const c of Object.values(D.classes)) { let d = today(); while (parseD(d).getDay() !== +c.day) d = addDays(d, 1); ev({ uid: 'c' + c.id, date: d, start: c.start, end: c.end, title: `${clsName(c)} class${c.venue ? ' (' + c.venue + ')' : ''}`, rrule: `RRULE:FREQ=WEEKLY;BYDAY=${BYDAY[+c.day]}`, alarms: ['-PT15M'] }); }
   for (const i of openItems()) { const t = `${KINDS[i.kind] || 'Due'}: ${i.title} (${course(i.courseId)?.code || ''})`; if (i.time) { const [h, m] = i.time.split(':').map(Number); ev({ uid: 'i' + i.id, date: i.date, start: i.time, end: `${pad(Math.min(23, h + 1))}:${pad(m)}`, title: t, alarms: ['-P1D', '-PT2H'] }); } else ev({ uid: 'i' + i.id, date: i.date, allDay: true, title: t, alarms: ['-P1D'] }); }
   const at = settings().readAt || '19:00'; const [rh, rm] = at.split(':').map(Number);
+  for (const r of Object.values(D.reminders).filter((r) => r.on !== false && r.time && (r.repeat !== 'once' || r.date >= today()))) {
+    let d = r.repeat === 'once' ? r.date : today();
+    if (r.repeat === 'weekly' && (r.days || []).length) { while (!r.days.map(Number).includes(parseD(d).getDay())) d = addDays(d, 1); }
+    const [h, m] = r.time.split(':').map(Number);
+    ev({ uid: 'r' + r.id, date: d, start: r.time, end: `${pad(Math.min(23, h + (m >= 30 ? 1 : 0)))}:${pad((m + 30) % 60)}`, title: '⏰ ' + r.title, rrule: r.repeat === 'daily' ? 'RRULE:FREQ=DAILY' : r.repeat === 'weekdays' ? 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR' : r.repeat === 'weekly' && (r.days || []).length ? 'RRULE:FREQ=WEEKLY;BYDAY=' + r.days.map((x) => BYDAY[+x]).join(',') : '', alarms: ['-PT0M'] });
+  }
   for (const p of Object.values(D.plan).filter((p) => !p.done && p.date >= today())) ev({ uid: 'p' + p.id, date: p.date, start: at, end: `${pad(Math.min(23, rh + 1))}:${pad(rm)}`, title: `Read: ${course(p.courseId)?.code || ''} ${p.text}`.slice(0, 120), alarms: ['-PT10M'] });
   L.push('END:VCALENDAR');
   try { const url = URL.createObjectURL(new Blob([L.join('\r\n')], { type: 'text/calendar' })); const a = document.createElement('a'); a.href = url; a.download = 'StudyMate-calendar.ics'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); toast('Calendar file downloaded. Open it to add the events.'); }
@@ -1241,6 +1259,58 @@ async function adminUsers() {
   });
 }
 
+/* ---------- my reminders (alarms) ---------- */
+const REPEAT = { once: 'Once', daily: 'Every day', weekdays: 'Mon–Fri', weekly: 'Weekly' };
+const remWhen = (r) => r.repeat === 'once' ? `${r.date ? fmtDate(r.date) : ''} · ${fmtTime(r.time)}` : r.repeat === 'weekly' ? `${(r.days || []).map((d) => DAYS[d].slice(0, 3)).join(', ') || 'No day set'} · ${fmtTime(r.time)}` : `${REPEAT[r.repeat] || ''} · ${fmtTime(r.time)}`;
+function remindersSection() {
+  const list = Object.values(D.reminders).filter((r) => r.repeat !== 'once' || (r.date || '') >= today()).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+  return `<div class="sec"><header><h2>⏰ My reminders</h2><button class="btn sm" data-act="addReminder">+ Reminder</button></header>
+  ${list.length ? `<div class="list">${list.map((r) => `<div class="card row"><button class="check ${r.on !== false ? 'on' : ''}" data-remtoggle="${r.id}" aria-label="${r.on !== false ? 'Turn off' : 'Turn on'}">${r.on !== false ? '✓' : ''}</button><div style="flex:1;min-width:0"><b style="${r.on === false ? 'color:var(--mute);text-decoration:line-through' : ''}">${esc(r.title)}</b><small class="muted" style="display:block">${esc(remWhen(r))}${r.courseId && course(r.courseId) ? ' · ' + esc(course(r.courseId).code) : ''}</small></div><button class="x" data-editrem="${r.id}" aria-label="Edit reminder">⋯</button></div>`).join('')}</div>`
+    : '<p class="muted small">Set your own alarms, e.g. “Study AGE 305” every Tuesday at 8 PM, or “Submit assignment” on Friday at 6 PM.</p>'}
+  ${pushState !== 'on' ? '<p class="note">⚠️ Reminders are not on for this phone yet. <button class="link" data-act="pushOn" style="padding:0;min-height:0">Turn them on</button></p>' : ''}</div>`;
+}
+function formReminder(r) {
+  const isNew = !r;
+  r = r || { id: uid(), title: '', note: '', time: '20:00', repeat: 'once', date: today(), days: [], courseId: '', on: true };
+  openSheet(`${head(isNew ? 'New reminder' : 'Edit reminder')}<form class="f"><label>What to remind you<input name="title" required maxlength="100" value="${esc(r.title)}" placeholder="e.g. Study AGE 305"></label>
+  <div class="two"><label>Time<input type="time" name="time" required value="${esc(r.time)}"></label><label>Repeat<select name="repeat">${Object.entries(REPEAT).map(([k, v]) => `<option value="${k}" ${k === r.repeat ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+  <label id="rDate">Date<input type="date" name="date" value="${esc(r.date || today())}"></label>
+  <div id="rDays" class="chips">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label style="display:flex;align-items:center;gap:6px;font-weight:600;border:1.5px solid var(--line);border-radius:10px;padding:6px 10px"><input type="checkbox" name="d${d}" ${(r.days || []).map(Number).includes(d) ? 'checked' : ''} style="width:18px;min-height:18px">${DAYS[d].slice(0, 3)}</label>`).join('')}</div>
+  <label>Course (optional)<select name="courseId"><option value="">None</option>${courseOptions(r.courseId)}</select></label>
+  <label>Extra note (optional)<input name="note" maxlength="200" value="${esc(r.note || '')}" placeholder="e.g. Read chapter 3 and do 10 flashcards"></label>
+  <button class="btn">Save reminder</button>${!isNew ? '<button type="button" class="btn line" data-del>Delete reminder</button>' : ''}
+  <p class="note">Reminders arrive as a notification with sound${pushState === 'on' ? '' : ' once you turn reminders on in Settings'}.</p></form>`, (b) => {
+    const sync = () => { const v = $('[name=repeat]', b).value; $('#rDate', b).hidden = v !== 'once'; $('#rDays', b).hidden = v !== 'weekly'; };
+    $('[name=repeat]', b).onchange = sync; sync();
+    $('form', b).onsubmit = async (e) => {
+      e.preventDefault(); const f = new FormData(e.target), repeat = f.get('repeat');
+      const days = [0, 1, 2, 3, 4, 5, 6].filter((d) => f.get('d' + d));
+      if (repeat === 'weekly' && !days.length) return toast('Pick at least one day');
+      if (repeat === 'once' && (f.get('date') + f.get('time')) < (today() + nowHM())) return toast('That time has already passed');
+      await save('reminders', { ...r, title: f.get('title').trim(), time: f.get('time'), repeat, date: repeat === 'once' ? f.get('date') : '', days: repeat === 'weekly' ? days : [], courseId: f.get('courseId'), note: f.get('note').trim(), on: true });
+      closeSheet(); toast(pushState === 'on' ? 'Reminder saved' : 'Saved. Turn on reminders in Settings to get it.');
+    };
+    const del = $('[data-del]', b); if (del) del.onclick = async () => { await remove('reminders', r.id); closeSheet(); toast('Reminder deleted'); };
+  });
+}
+/* loud tone while StudyMate is open */
+let actx = null;
+const unlockAudio = () => { try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) {} };
+addEventListener('pointerdown', unlockAudio, { once: false, passive: true });
+function alarmTone(seconds = 4) {
+  try {
+    unlockAudio(); if (!actx) return;
+    const t0 = actx.currentTime, g = actx.createGain(); g.gain.value = 0.9; g.connect(actx.destination);
+    for (let i = 0; i < seconds * 4; i++) { const o = actx.createOscillator(); o.type = 'square'; o.frequency.value = i % 2 ? 1320 : 990; o.connect(g); o.start(t0 + i * 0.25); o.stop(t0 + i * 0.25 + 0.18); }
+    navigator.vibrate?.([600, 250, 600, 250, 1200]);
+  } catch (e) {}
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
+  if (e.data?.type !== 'alarm') return;
+  alarmTone();
+  openSheet(`${head('⏰ Reminder')}${(e.data.notes || []).map((n) => `<div class="card" style="margin-bottom:8px"><b>${esc(n.title)}</b>${n.body ? `<div class="small muted">${esc(n.body)}</div>` : ''}</div>`).join('')}<button class="btn wide" data-close>OK</button>`);
+});
+
 /* ---------- Claude connector ---------- */
 async function mcpKey() {
   try {
@@ -1291,7 +1361,7 @@ const ACTS = {
   quiz: (d) => formQuiz(d.c), review: (d) => startSession({ mode: 'review', courseId: d.c, count: 30 }),
   flash: (d) => { lib = { c: d.c || '', t: '', q: '' }; pTab = 'cards'; session = null; go('practice'); },
   pushOn: () => pushOn(), pushOff: () => pushOff(), pushTest: () => pushTest(), install: () => installApp(), changePw: () => formChangePw(), newRecovery: () => newRecoveryCode(), adminUsers: () => adminUsers(),
-  mcpKey: () => mcpKey(), mcpOff: () => mcpOff(),
+  mcpKey: () => mcpKey(), mcpOff: () => mcpOff(), addReminder: () => formReminder(),
   setup: () => setupTimetable(), loadSample: () => loadSample(), removeSample: () => removeSample(), explainTopic: () => formExplainTopic(),
   studyPlan: () => askAI('Look at my deadlines, topics not yet covered and weak spots. What should I study today and for how long? Give me a short plan.', ''),
 };
@@ -1311,6 +1381,8 @@ document.addEventListener('click', async (e) => {
   if (d.item && d.item.startsWith('cl_')) { const st = settings(), raw = d.item.slice(3), done = { ...(st.classDone || {}) }; if (done[raw]) delete done[raw]; else { done[raw] = true; toast('Done! Nice work.'); } return save('settings', { ...st, id: 'main', classDone: done }); }
   if (d.hideclass) { const st = settings(); closeSheet(); toast('Hidden for you'); return save('settings', { ...st, id: 'main', classHidden: { ...(st.classHidden || {}), [d.hideclass]: true } }); }
   if (d.useinfo) return useCourseInfo(d.useinfo);
+  if (d.remtoggle) { const r = D.reminders[d.remtoggle]; toast(r.on === false ? 'Reminder on' : 'Reminder off'); return save('reminders', { ...r, on: r.on === false }); }
+  if (d.editrem) return formReminder(D.reminders[d.editrem]);
   if ('hidetip' in d) { const st = settings(); return save('settings', { ...st, id: 'main', hideTitleTip: true }); }
   if (d.upload) return formUpload(d.upload);
   if (d.openfile) return openFile(d.openfile);
