@@ -346,7 +346,7 @@ let timersOn = false;
 async function startApp(recovery) {
   outLoad(); cacheLoad(); mode = Object.keys(D.courses).length ? 'db' : 'loading'; setSync(false, 'Syncing…'); readHash();
   if (recovery) showRecovery(recovery, true);
-  await flush(); await pull(); loadAI(); pullClass(true); loadFiles(); registerSW();
+  stopRinging(); await flush(); await pull(); loadAI(); pullClass(true); loadFiles(); registerSW();
   if (!timersOn) { timersOn = true; setInterval(pollChanges, 15000); setInterval(() => { if (document.visibilityState === 'visible') pullClass(); }, 45000); }
 }
 function showRecovery(code, isNew) {
@@ -384,7 +384,8 @@ function showLogin(msg, tab = 'in') {
   };
 }
 addEventListener('online', flush);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && token) { pollChanges(); pullClass(); } });
+const stopRinging = () => { if (token) api('push/stop', { method: 'POST' }).catch(() => {}); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && token) { pollChanges(); pullClass(); stopRinging(); } });
 
 /* derived */
 const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -973,6 +974,7 @@ function formSettings() {
   <label>Before each class<select name="classLead">${[['0', 'Off'], ['10', '10 minutes before'], ['15', '15 minutes before'], ['30', '30 minutes before'], ['60', '1 hour before'], ['120', '2 hours before']].map(([v, t]) => `<option value="${v}" ${String(rm.classLead ?? 30) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
   <label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="deadlines" ${rm.deadlines !== false ? 'checked' : ''} style="width:22px;min-height:22px"> Deadlines: the day before and on the day, at <input type="time" name="morning" value="${esc(rm.morning || '07:00')}" style="width:auto;min-height:38px;padding:4px 8px"></label>
   <label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="reading" ${rm.reading !== false ? 'checked' : ''} style="width:22px;min-height:22px"> “Time to read” at my reading time</label>
+  <label>Sound for these<select name="ring">${[['0', 'Ring once'], ['5', 'Keep ringing every minute for 5 min'], ['10', 'Keep ringing every minute for 10 min']].map(([v, t]) => `<option value="${v}" ${String(rm.ring ?? 0) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
   <button class="btn">Save</button></form>
   <div class="list sec" style="margin-top:20px"><button class="btn ghost" data-act="setup">Load my 2026/2027 courses & timetable</button><button class="btn ghost" data-act="loadSample">Load sample questions (AGE 305)</button>${hasSample() ? '<button class="btn line" data-act="removeSample">Remove sample content</button>' : ''}</div>
   <div class="card sec"><h3>🔔 Reminders & app</h3><p class="small muted" style="margin:6px 0 10px">Get a notification before each class, the morning a deadline is due (and the day before), and at your reading time.</p>
@@ -990,7 +992,7 @@ function formSettings() {
   <div class="list"><button class="btn ghost" data-act="changePw">Change password</button><button class="btn ghost" data-act="newRecovery">${meInfo && !meInfo.hasRecovery ? '⚠️ Create a recovery code' : 'Get a new recovery code'}</button>${meInfo?.owner ? '<button class="btn ghost" data-act="adminUsers">Classmates: reset a password</button>' : ''}</div>
   ${aiInfo ? `<p class="small muted" style="margin:10px 0 0">AI today: ${aiInfo.used || 0} of ${aiInfo.limit} requests used${lastProvider ? ` · last answer from ${lastProvider === 'claude' ? 'Claude (backup)' : 'free AI'}` : ''}.</p>` : ''}
   <button class="btn line wide" style="margin-top:12px" data-signout>Sign out</button></div>`, (b) => {
-    $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); await save('settings', { ...s, id: 'main', name: f.get('name').trim(), readAt: f.get('readAt'), remind: { classLead: +f.get('classLead'), deadlines: !!f.get('deadlines'), reading: !!f.get('reading'), morning: f.get('morning') || '07:00' } }); closeSheet(); toast('Saved'); };
+    $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); await save('settings', { ...s, id: 'main', name: f.get('name').trim(), readAt: f.get('readAt'), remind: { classLead: +f.get('classLead'), deadlines: !!f.get('deadlines'), reading: !!f.get('reading'), morning: f.get('morning') || '07:00', ring: +f.get('ring') } }); closeSheet(); toast('Saved'); };
   });
 }
 
@@ -1265,7 +1267,7 @@ const remWhen = (r) => r.repeat === 'once' ? `${r.date ? fmtDate(r.date) : ''} �
 function remindersSection() {
   const list = Object.values(D.reminders).filter((r) => r.repeat !== 'once' || (r.date || '') >= today()).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
   return `<div class="sec"><header><h2>⏰ My reminders</h2><button class="btn sm" data-act="addReminder">+ Reminder</button></header>
-  ${list.length ? `<div class="list">${list.map((r) => `<div class="card row"><button class="check ${r.on !== false ? 'on' : ''}" data-remtoggle="${r.id}" aria-label="${r.on !== false ? 'Turn off' : 'Turn on'}">${r.on !== false ? '✓' : ''}</button><div style="flex:1;min-width:0"><b style="${r.on === false ? 'color:var(--mute);text-decoration:line-through' : ''}">${esc(r.title)}</b><small class="muted" style="display:block">${esc(remWhen(r))}${r.courseId && course(r.courseId) ? ' · ' + esc(course(r.courseId).code) : ''}</small></div><button class="x" data-editrem="${r.id}" aria-label="Edit reminder">⋯</button></div>`).join('')}</div>`
+  ${list.length ? `<div class="list">${list.map((r) => `<div class="card row"><button class="check ${r.on !== false ? 'on' : ''}" data-remtoggle="${r.id}" aria-label="${r.on !== false ? 'Turn off' : 'Turn on'}">${r.on !== false ? '✓' : ''}</button><div style="flex:1;min-width:0"><b style="${r.on === false ? 'color:var(--mute);text-decoration:line-through' : ''}">${esc(r.title)}</b><small class="muted" style="display:block">${+(r.ring ?? 10) > 0 ? '🔔 ' : ''}${esc(remWhen(r))}${r.courseId && course(r.courseId) ? ' · ' + esc(course(r.courseId).code) : ''}</small></div><button class="x" data-editrem="${r.id}" aria-label="Edit reminder">⋯</button></div>`).join('')}</div>`
     : '<p class="muted small">Set your own alarms, e.g. “Study AGE 305” every Tuesday at 8 PM, or “Submit assignment” on Friday at 6 PM.</p>'}
   ${pushState !== 'on' ? '<p class="note">⚠️ Reminders are not on for this phone yet. <button class="link" data-act="pushOn" style="padding:0;min-height:0">Turn them on</button></p>' : ''}</div>`;
 }
@@ -1276,6 +1278,7 @@ function formReminder(r) {
   <div class="two"><label>Time<input type="time" name="time" required value="${esc(r.time)}"></label><label>Repeat<select name="repeat">${Object.entries(REPEAT).map(([k, v]) => `<option value="${k}" ${k === r.repeat ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
   <label id="rDate">Date<input type="date" name="date" value="${esc(r.date || today())}"></label>
   <div id="rDays" class="chips">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label style="display:flex;align-items:center;gap:6px;font-weight:600;border:1.5px solid var(--line);border-radius:10px;padding:6px 10px"><input type="checkbox" name="d${d}" ${(r.days || []).map(Number).includes(d) ? 'checked' : ''} style="width:18px;min-height:18px">${DAYS[d].slice(0, 3)}</label>`).join('')}</div>
+  <label>Sound<select name="ring">${[['0', 'Ring once'], ['5', 'Keep ringing every minute for 5 min'], ['10', 'Keep ringing every minute for 10 min'], ['15', 'Keep ringing every minute for 15 min'], ['30', 'Keep ringing every minute for 30 min']].map(([v, t]) => `<option value="${v}" ${String(r.ring ?? 10) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
   <label>Course (optional)<select name="courseId"><option value="">None</option>${courseOptions(r.courseId)}</select></label>
   <label>Extra note (optional)<input name="note" maxlength="200" value="${esc(r.note || '')}" placeholder="e.g. Read chapter 3 and do 10 flashcards"></label>
   <button class="btn">Save reminder</button>${!isNew ? '<button type="button" class="btn line" data-del>Delete reminder</button>' : ''}
@@ -1287,7 +1290,7 @@ function formReminder(r) {
       const days = [0, 1, 2, 3, 4, 5, 6].filter((d) => f.get('d' + d));
       if (repeat === 'weekly' && !days.length) return toast('Pick at least one day');
       if (repeat === 'once' && (f.get('date') + f.get('time')) < (today() + nowHM())) return toast('That time has already passed');
-      await save('reminders', { ...r, title: f.get('title').trim(), time: f.get('time'), repeat, date: repeat === 'once' ? f.get('date') : '', days: repeat === 'weekly' ? days : [], courseId: f.get('courseId'), note: f.get('note').trim(), on: true });
+      await save('reminders', { ...r, title: f.get('title').trim(), time: f.get('time'), repeat, date: repeat === 'once' ? f.get('date') : '', days: repeat === 'weekly' ? days : [], courseId: f.get('courseId'), note: f.get('note').trim(), ring: +f.get('ring'), on: true });
       closeSheet(); toast(pushState === 'on' ? 'Reminder saved' : 'Saved. Turn on reminders in Settings to get it.');
     };
     const del = $('[data-del]', b); if (del) del.onclick = async () => { await remove('reminders', r.id); closeSheet(); toast('Reminder deleted'); };
@@ -1308,7 +1311,8 @@ function alarmTone(seconds = 4) {
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
   if (e.data?.type !== 'alarm') return;
   alarmTone();
-  openSheet(`${head('⏰ Reminder')}${(e.data.notes || []).map((n) => `<div class="card" style="margin-bottom:8px"><b>${esc(n.title)}</b>${n.body ? `<div class="small muted">${esc(n.body)}</div>` : ''}</div>`).join('')}<button class="btn wide" data-close>OK</button>`);
+  openSheet(`${head('⏰ Reminder')}${(e.data.notes || []).map((n) => `<div class="card" style="margin-bottom:8px"><b>${esc(n.title)}</b>${n.body ? `<div class="small muted">${esc(n.body)}</div>` : ''}</div>`).join('')}<button class="btn wide" data-close>OK, stop ringing</button>`);
+  stopRinging();
 });
 
 /* ---------- Claude connector ---------- */

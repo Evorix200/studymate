@@ -1,5 +1,5 @@
 // StudyMate service worker: works offline and shows reminders.
-const CACHE = 'studymate-v3';
+const CACHE = 'studymate-v4';
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/img/logo.webp', '/img/icon-192.png'])).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
@@ -10,7 +10,7 @@ self.addEventListener('fetch', (e) => {
 });
 const NOTE_OPTS = (n) => ({
   body: n.body, icon: '/img/icon-192.png', badge: '/img/icon-192.png',
-  tag: 'sm-' + n.title + '-' + Date.now(), renotify: true, requireInteraction: true, silent: false,
+  tag: 'sm-' + n.title, renotify: true, requireInteraction: true, silent: false,
   vibrate: [600, 250, 600, 250, 600, 250, 1200],
   data: { title: n.title, body: n.body },
   actions: [{ action: 'snooze', title: '⏰ Snooze 10 min' }, { action: 'done', title: '✓ Done' }],
@@ -31,7 +31,8 @@ self.addEventListener('push', (e) => {
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  if (e.action === 'done') return;
+  const stop = (async () => { try { const sub = await self.registration.pushManager.getSubscription(); if (e.action !== 'snooze') await fetch('/api/push/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: sub && sub.endpoint }) }); } catch (err) {} })();
+  if (e.action === 'done') { e.waitUntil(stop); return; }
   if (e.action === 'snooze') {
     e.waitUntil((async () => {
       const sub = await self.registration.pushManager.getSubscription();
