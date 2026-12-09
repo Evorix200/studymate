@@ -177,6 +177,7 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 .live[data-mode=speak] .lvav{animation:pulse 1.2s ease-in-out infinite}.live[data-mode=listen] .lvav{background:#11894a;animation:pulse .9s ease-in-out infinite}.live[data-mode=think] .lvav{opacity:.7}
 @keyframes pulse{50%{transform:scale(1.08)}}
 .lvst{font-weight:800;font-size:18px}.lvcap{font-size:19px;line-height:1.5;max-width:560px;min-height:3em;opacity:.95}.lvyou{font-size:15px;opacity:.85;max-width:560px}
+.lvtype{display:flex;gap:8px;padding:0 16px}.lvtype input{flex:1;min-height:44px;border-radius:12px;border:1.5px solid rgba(255,255,255,.4);background:rgba(255,255,255,.12);color:#fff;padding:8px 12px;font-size:16px}.lvtype input::placeholder{color:rgba(255,255,255,.7)}.live .lvtype .btn{background:#fff;color:#0135be}
 .lvbtns{display:flex;gap:8px;padding:14px 16px calc(18px + env(safe-area-inset-bottom))}.lvbtns .btn{flex:1}.live .btn.line{color:#fff;border-color:rgba(255,255,255,.5)}.live .btn:not(.line){background:#fff;color:#0135be}
 .reader{position:fixed;inset:0;z-index:55;background:var(--soft);display:flex;flex-direction:column}.reader[hidden]{display:none}
 .rdbar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--card);border-bottom:1px solid var(--line)}.rdbar b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -215,6 +216,7 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 <div class="ttsbar" id="ttsBar" hidden><span id="ttsInfo" class="small"></span><button class="btn sm line" id="ttsVoice">📱</button><button class="btn sm" id="ttsPlay">⏸ Pause</button><button class="btn sm line" id="ttsRate">1×</button><button class="btn sm line" id="ttsStop">⏹</button></div>
 <div class="live" id="live" hidden><div class="lvtop"><b id="lvTitle"></b><button class="x" id="lvEnd" aria-label="End live class" style="color:#fff">✕</button></div>
 <div class="lvmid"><div class="lvav">🎓</div><div id="lvStatus" class="lvst"></div><div id="lvCap" class="lvcap"></div><div id="lvYou" class="lvyou"></div></div>
+<form class="lvtype" id="lvType"><input id="lvTxt" placeholder="…or type your answer here" autocomplete="off"><button class="btn sm">Send</button></form>
 <div class="lvbtns"><button class="btn line" id="lvPause">⏸ Pause</button><button class="btn" id="lvMic">🎤 Talk</button><button class="btn line" id="lvNext">⏭ Next part</button></div></div>
 <div class="reader" id="reader" hidden><div class="rdbar"><button class="x" id="rdClose" aria-label="Close reader">←</button><b id="rdName"></b><span id="rdPage" class="small muted"></span></div>
 <div class="rdbody" id="rdBody"></div>
@@ -1001,20 +1003,33 @@ function pauseSpeech() { TTS.playing = false; try { speechSynthesis.cancel(); TT
 function resumeSpeech() { if (!TTS.chunks.length) return; TTS.playing = true; if (TTS.audio && TTS.natural && !TTS.audio.ended) { TTS.audio.play().catch(() => ttsNext()); ttsPlayer(); } else ttsNext(); }
 function stopSpeech() { TTS.playing = false; TTS.chunks = []; TTS.onDone = null; TTS.pre = {}; try { speechSynthesis.cancel(); TTS.audio?.pause(); } catch (e) {} TTS.audio = null; ttsPlayer(); }
 const SRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-function listen(onText, onFail) {
-  if (!SRec) { toast('Voice input isn’t supported in this browser. Try Chrome.'); onFail && onFail('unsupported'); return null; }
-  const r = new SRec(); r.lang = 'en-NG'; r.interimResults = true; r.maxAlternatives = 1;
-  let final = '', heard = '';
-  r.onresult = (e) => { let t = ''; for (const res of e.results) { t += res[0].transcript; if (res.isFinal) final = t; } heard = t; live.heard(t); const ta = $('#aiT'); if (ta && !live.on) ta.value = t; };
-  r.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { toast('Allow the microphone for StudyMate (browser or phone settings)'); onFail && onFail('denied'); } else if (e.error === 'no-speech') onFail && onFail('silence'); };
-  r.onend = () => { $('#aiMic')?.classList.remove('on'); const t = (final || heard).trim(); if (t) onText(t); else if (!r._failed) onFail && onFail('silence'); };
-  const of = onFail; onFail = (why) => { if (r._failed) return; r._failed = true; of && of(why); };
-  try { r.start(); $('#aiMic')?.classList.add('on'); } catch (e) { onFail('busy'); }
+let recLang = (() => { const l = (navigator.language || 'en-US'); return /^en/i.test(l) ? l : 'en-US'; })();
+const REC_ERR = { 'not-allowed': 'Microphone blocked. Allow the microphone for StudyMate in your phone/browser settings.', 'service-not-allowed': 'Voice input is turned off on this phone (check Google voice typing / speech services).', 'network': 'Voice input needs internet. Check your connection.', 'audio-capture': 'No microphone found, or another app is using it.', 'language-not-supported': 'That language isn’t supported for voice input.' };
+function listen(onText, onFail, onStart) {
+  if (!SRec) { toast('Voice input isn’t supported in this browser. Try Chrome.'); onFail && onFail('unsupported', 'Voice input isn’t supported in this browser.'); return null; }
+  const r = new SRec(); r.lang = recLang; r.interimResults = true; r.maxAlternatives = 1; r.continuous = false;
+  let final = '', heard = '', got = false, ended = false;
+  const fail = (why, msg) => { if (r._failed) return; r._failed = true; onFail && onFail(why, msg); };
+  const quiet = setTimeout(() => { if (!got) { try { r.stop(); } catch (e) {} } }, 10000);
+  r.onstart = () => { onStart && onStart(); };
+  r.onresult = (e) => { got = true; let t = ''; for (const res of e.results) { t += res[0].transcript; if (res.isFinal) final = t; } heard = t; live.heard(t); const ta = $('#aiT'); if (ta && !live.on) ta.value = t; };
+  r.onerror = (e) => {
+    if (e.error === 'language-not-supported' && recLang !== 'en-US') { recLang = 'en-US'; r._retry = true; return; }
+    if (e.error === 'no-speech' || e.error === 'aborted') return fail('silence');
+    fail(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'denied' : 'error', REC_ERR[e.error] || 'Voice input problem: ' + e.error);
+  };
+  r.onend = () => {
+    clearTimeout(quiet); if (ended) return; ended = true; $('#aiMic')?.classList.remove('on'); if (r._failed && !r._retry) return;
+    if (r._retry) { listen(onText, onFail, onStart); return; }
+    const t = (final || heard).trim();
+    if (t) onText(t); else fail('silence');
+  };
+  try { r.start(); $('#aiMic')?.classList.add('on'); } catch (e) { clearTimeout(quiet); fail('error', 'Couldn’t start the microphone. Tap 🎤 to try again.'); }
   return r;
 }
 function micOnce() { // normal chat mic
   if (aiPending) return; stopSpeech(); toast('🎤 Listening… speak now');
-  listen((t) => { const ta = $('#aiT'); if (ta) ta.value = ''; sendChat(t); }, () => {});
+  listen((t) => { const ta = $('#aiT'); if (ta) ta.value = ''; sendChat(t); }, (why, msg) => { if (msg) toast(msg); else if (why === 'silence') toast('I didn’t hear anything. Tap 🎤 and speak.'); });
 }
 
 /* ---------- 🎙 live class: the teacher talks, asks, listens, carries on ---------- */
@@ -1033,17 +1048,18 @@ const live = {
     if (!cur.messages?.length) { this.status('Starting the class…', 'think'); sendChat(`Let's start. Teach me part 1: ${cur.plan[0].title}`); }
     else if (lastA) this.say(lastA.content); else this.listenNow();
   },
-  end() { this.on = false; try { this.rec?.abort(); } catch (e) {} stopSpeech(); $('#live').hidden = true; renderMsgs(); },
+  end() { this.on = false; this.stopRec(); stopSpeech(); $('#live').hidden = true; renderMsgs(); },
   say(text) { if (!this.on) return; this.status('Teacher is speaking…', 'speak'); this.heard(''); speak(text, () => this.listenNow()); },
+  stopRec() { const r = this.rec; this.rec = null; if (r) { r._failed = true; try { r.abort(); } catch (e) {} } },
   listenNow() {
-    if (!this.on) return;
-    this.status('Your turn — answer, ask, or say “next”', 'listen');
-    this.rec = listen((t) => this.handle(t), (why) => {
+    if (!this.on || aiPending) return;
+    this.status('Your turn — answer, ask, or say “next”', 'listen'); this.heard('');
+    this.rec = listen((t) => this.handle(t), (why, msg) => {
       if (!this.on) return;
-      if (why === 'denied' || why === 'unsupported') return this.status('Microphone blocked. Allow it, then tap 🎤', 'idle');
-      if (++this.misses <= 2) return setTimeout(() => this.listenNow(), 400);
-      this.misses = 0; this.status('I’m waiting. Tap 🎤 when you’re ready to talk.', 'idle');
-    });
+      if (why !== 'silence') { this.misses = 0; return this.status((msg || 'Voice input isn’t working.') + ' You can type your answer below.', 'idle'); }
+      if (++this.misses <= 1) return setTimeout(() => this.listenNow(), 400);
+      this.misses = 0; this.status('I didn’t hear anything. Tap 🎤 Talk, or type your answer below.', 'idle');
+    }, () => { if (this.on) this.status('🎤 Listening… speak now', 'listen'); });
   },
   handle(t) {
     if (!this.on) return; this.misses = 0;
@@ -2114,9 +2130,10 @@ $('#ttsStop').onclick = stopSpeech;
 $('#ttsVoice').onclick = () => { const nat = localStorage.getItem('sm_voice') !== 'natural'; try { localStorage.setItem('sm_voice', nat ? 'natural' : 'phone'); } catch (e) {} toast(nat ? '🗣 Natural voice: from the next message (uses some of the free AI allowance)' : '📱 Phone voice'); ttsPlayer(); };
 $('#ttsRate').onclick = () => { const r = [0.8, 1, 1.2, 1.4]; TTS.rate = r[(r.indexOf(TTS.rate) + 1) % r.length] || 1; try { localStorage.setItem('sm_rate', TTS.rate); } catch (e) {} ttsPlayer(); toast('Reading speed ' + TTS.rate + '×'); };
 $('#lvEnd').onclick = () => live.end();
-$('#lvPause').onclick = () => { if (TTS.playing) { pauseSpeech(); live.status('Paused', 'idle'); $('#lvPause').textContent = '▶ Resume'; } else if (TTS.chunks.length) { $('#lvPause').textContent = '⏸ Pause'; live.status('Teacher is speaking…', 'speak'); resumeSpeech(); } else { try { live.rec?.abort(); } catch (e) {} live.status('Paused. Tap 🎤 to talk.', 'idle'); } };
-$('#lvMic').onclick = () => { if (aiPending) return; stopSpeech(); try { live.rec?.abort(); } catch (e) {} $('#lvPause').textContent = '⏸ Pause'; setTimeout(() => live.listenNow(), 250); };
-$('#lvNext').onclick = () => { if (aiPending) return; stopSpeech(); try { live.rec?.abort(); } catch (e) {} live.status('Thinking…', 'think'); teachAct('next'); };
+$('#lvType').onsubmit = (e) => { e.preventDefault(); const t = $('#lvTxt').value.trim(); if (!t || aiPending) return; $('#lvTxt').value = ''; stopSpeech(); live.stopRec(); live.heard(t); live.handle(t); };
+$('#lvPause').onclick = () => { if (TTS.playing) { pauseSpeech(); live.status('Paused', 'idle'); $('#lvPause').textContent = '▶ Resume'; } else if (TTS.chunks.length) { $('#lvPause').textContent = '⏸ Pause'; live.status('Teacher is speaking…', 'speak'); resumeSpeech(); } else { live.stopRec(); live.status('Paused. Tap 🎤 to talk.', 'idle'); } };
+$('#lvMic').onclick = () => { if (aiPending) return; stopSpeech(); live.stopRec(); $('#lvPause').textContent = '⏸ Pause'; setTimeout(() => live.listenNow(), 250); };
+$('#lvNext').onclick = () => { if (aiPending) return; stopSpeech(); live.stopRec(); live.status('Thinking…', 'think'); teachAct('next'); };
 $('#rdClose').onclick = closeReader;
 $('#rdIn').onclick = () => { if (!RD?.pdf) return; RD.zoom = Math.min(3, RD.zoom + 0.25); renderReader(RD.cur); };
 $('#rdOut').onclick = () => { if (!RD?.pdf) return; RD.zoom = Math.max(0.5, RD.zoom - 0.25); renderReader(RD.cur); };
