@@ -133,6 +133,9 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 .iconbtn{width:46px;height:46px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);cursor:pointer;flex:none;font-size:18px}
 .iconbtn.on{border-color:var(--green);background:var(--green2)}
 .sugg{display:grid;gap:8px}.sugg button{text-align:left;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:11px 14px;cursor:pointer;font-weight:600}
+.msgs>*{scroll-margin-bottom:150px}
+.tbar{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.tbar .btn{flex:1 1 auto}
+.spk{border:0;background:none;cursor:pointer;font-size:15px;padding:4px 6px;margin-top:4px;opacity:.75}
 .tool{display:flex;gap:12px;align-items:center;text-align:left;width:100%;border:1px solid var(--line);background:var(--card);border-radius:16px;padding:14px;cursor:pointer}
 .tool .i{width:44px;height:44px;border-radius:13px;background:var(--blue2);color:var(--blue);display:grid;place-items:center;font-size:20px;flex:none}
 .tool b{display:block}.tool small{color:var(--mute)}
@@ -199,7 +202,7 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 <div class="toast" id="toast" role="status"></div>
 <div class="reader" id="reader" hidden><div class="rdbar"><button class="x" id="rdClose" aria-label="Close reader">←</button><b id="rdName"></b><span id="rdPage" class="small muted"></span></div>
 <div class="rdbody" id="rdBody"></div>
-<div class="rdtools" id="rdTools"><span id="rdZoom" class="chips"><button class="btn sm line" id="rdOut" aria-label="Zoom out">−</button><button class="btn sm line" id="rdIn" aria-label="Zoom in">+</button></span><button class="btn sm line" id="rdMode">Aa Text view</button><button class="btn sm" id="rdAsk">🤖 Ask AI about this page</button><button class="btn sm ghost" id="rdQ">✨ Questions</button><a class="btn sm line" id="rdDl">⬇</a></div></div>
+<div class="rdtools" id="rdTools"><span id="rdZoom" class="chips"><button class="btn sm line" id="rdOut" aria-label="Zoom out">−</button><button class="btn sm line" id="rdIn" aria-label="Zoom in">+</button></span><button class="btn sm line" id="rdMode">Aa Text view</button><button class="btn sm" id="rdTeach">🎓 Teach me this</button><button class="btn sm ghost" id="rdAsk">🤖 Ask AI about this page</button><button class="btn sm ghost" id="rdQ">✨ Questions</button><a class="btn sm line" id="rdDl">⬇</a></div></div>
 <div class="login" id="login" hidden><div class="in" id="loginBox"></div></div>
 
 <script>
@@ -534,7 +537,7 @@ function renderCourse(id) {
   <div class="card" style="margin-top:6px"><div class="row sb"><h1 style="color:${cColor(c)}">${esc(c.code)}</h1><button class="btn sm line" data-edit-course="${id}">Edit</button></div>
   <p style="margin:4px 0 0" class="${c.title ? '' : 'muted'}">${esc(c.title || 'No title yet. Tap Edit to add it.')}</p>${cls.length ? `<p class="small muted" style="margin:4px 0 0">${cls.map((x) => `${esc(DAYS[x.day].slice(0, 3))} ${esc(fmtTime(x.start))}–${esc(fmtTime(x.end))}`).join(' · ')}</p>` : ''}
   <div class="prog" style="margin-top:12px"><i style="width:${s.pct}%"></i></div><div class="meta"><span class="pill green">${s.pct}% of topics done</span><span class="pill">${plural(s.cards, 'question')}</span>${s.quiz !== null ? `<span class="pill">Quiz avg ${s.quiz}%</span>` : ''}</div>
-  <div class="chips" style="margin-top:12px"><button class="btn sm" data-act="quiz" data-c="${id}">Quiz</button><button class="btn sm ghost" data-act="flash" data-c="${id}">Flashcards</button><button class="btn sm ghost" data-ask="${id}">💬 Ask AI</button><button class="btn sm ghost" data-act="material" data-c="${id}">✨ Notes → questions</button></div></div>
+  <div class="chips" style="margin-top:12px"><button class="btn sm" data-act="quiz" data-c="${id}">Quiz</button><button class="btn sm ghost" data-act="flash" data-c="${id}">Flashcards</button><button class="btn sm ghost" data-teachcourse="${id}">🎓 Teach me</button><button class="btn sm ghost" data-ask="${id}">💬 Ask AI</button><button class="btn sm ghost" data-act="material" data-c="${id}">✨ Notes → questions</button></div></div>
   <div class="sec"><header><h2>Class log</h2><button class="btn sm" data-act="addLog" data-c="${id}">+ Class note</button></header>
   ${logs.length ? `<div class="list">${logs.map((l) => `<div class="log" style="--c:${cColor(c)}"><small>${esc(fmtDate(l.date))}</small><div class="row sb"><b>${esc(l.topic)}</b><span><button class="x" data-q-log="${l.id}" aria-label="Make questions from this note" title="Make questions">✨</button><button class="x" data-del-log="${l.id}" aria-label="Delete note">×</button></span></div>${l.notes ? `<p>${esc(l.notes)}</p>` : ''}</div>`).join('')}</div>` : '<p class="muted small">After each class, add what was taught and a few notes. Tap ✨ on a note later to turn it into questions.</p>'}</div>
   <div class="sec"><header><h2>Topics</h2><span class="chips"><button class="link" data-act="topics" data-c="${id}">+ Add</button>${sample ? `<button class="link" data-act="outline" data-c="${id}">From outline</button>` : ''}</span></header>
@@ -687,7 +690,8 @@ function renderAI(force) {
   }
   if (force || v.dataset.key !== key) {
     v.dataset.key = key;
-    const segs = `<h1>AI Tutor</h1><div class="seg">${[['chat', 'Chat'], ['tools', 'Study tools']].map(([k, t]) => `<button class="${aiTab === k ? 'on' : ''}" data-aitab="${k}">${t}</button>`).join('')}</div>`;
+    const segs = `<h1>AI Tutor</h1><div class="seg">${[['chat', 'Chat'], ['teach', '🎓 Teach me'], ['tools', 'Study tools']].map(([k, t]) => `<button class="${aiTab === k ? 'on' : ''}" data-aitab="${k}">${t}</button>`).join('')}</div>`;
+    if (aiTab === 'teach') return renderTeachSetup(v, segs);
     if (aiTab === 'tools') {
       v.innerHTML = segs + `<div class="list sec" style="margin-top:14px">${[
         ['material', '✨', 'Notes → summary & questions', 'Paste notes, snap a photo or pick a PDF'],
@@ -700,7 +704,8 @@ function renderAI(force) {
     }
     v.innerHTML = segs + `<div class="row" style="margin-top:6px"><select id="aiC" aria-label="Course" style="flex:1;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card)"><option value="">All my courses</option>${courses().map((c) => `<option value="${c.id}" ${aiCourse === c.id ? 'selected' : ''}>${esc(c.code)}</option>`).join('')}</select><button class="btn sm line" id="aiHist">History</button><button class="btn sm" id="aiClear">+ New</button></div>
     <div class="msgs" id="msgs" aria-live="polite"></div>
-    <form class="composer" id="aiF"><button type="button" class="iconbtn" id="aiPic" aria-label="Attach a PDF or photo">📎</button><input type="file" id="aiFile" accept="application/pdf,text/plain,.docx,.pptx${sampleImages ? ',image/*' : ''}" hidden><textarea id="aiT" rows="1" placeholder="Ask your tutor…"></textarea><button class="btn" id="aiSend" aria-label="Send">➤</button></form>`;
+    <form class="composer" id="aiF"><button type="button" class="iconbtn" id="aiPic" aria-label="Attach a PDF or photo">📎</button><input type="file" id="aiFile" accept="application/pdf,text/plain,.docx,.pptx${sampleImages ? ',image/*' : ''}" hidden><textarea id="aiT" rows="1" placeholder="Ask your tutor…"></textarea><button type="button" class="iconbtn" id="aiMic" aria-label="Speak" ${SRec ? '' : 'hidden'}>🎤</button><button class="btn" id="aiSend" aria-label="Send">➤</button></form>`;
+    $('#aiMic').onclick = () => { if (!aiPending) listen(); };
     $('#aiC').onchange = (e) => { aiCourse = e.target.value; const cur = D.chats[chatKey()]; if (cur && (cur.courseId || '') !== aiCourse) setChat(null); render(true); };
     $('#aiClear').onclick = () => { if (aiPending) return toast('Wait for the answer first'); setChat(null); renderMsgs(); toast('New chat. Your old chat is saved in History.'); };
     $('#aiHist').onclick = openHistory;
@@ -717,7 +722,10 @@ function renderMsgs() {
   const msgs = D.chats[chatKey()]?.messages || [];
   const c = course(aiCourse);
   const sugg = [`Explain the main ideas in ${c ? c.code : 'my courses'} simply`, `Quiz me with 5 questions on ${c ? c.code : 'AGE 305'}`, 'What should I study today?', c ? `Make 10 flashcards for ${c.code} and save them` : 'Help me make a weekly study plan'];
-  box.innerHTML = (msgs.length ? msgs.map((m) => m.role === 'tool' ? `<div class="msg tool">✓ ${esc(m.content)}</div>` : `<div class="msg ${m.role === 'user' ? 'u' : 'a'}">${m.role === 'user' ? esc(m.content) : md(m.content)}</div>`).join('')
+  const cur = D.chats[chatKey()], teach = cur?.mode === 'teach';
+  const lessonHead = teach ? `<div class="card" style="padding:10px 14px"><div class="row sb"><b>${esc((cur.title || '').replace(/^🎓\s*/, '🎓 '))}</b><span class="pill">Part ${Math.min((cur.step || 0) + 1, cur.plan.length)} of ${cur.plan.length}</span></div><div class="prog" style="margin-top:8px"><i style="width:${Math.round(((cur.step || 0) + 1) / cur.plan.length * 100)}%"></i></div><div class="small muted" style="margin-top:6px">Now: ${esc(cur.plan[Math.min(cur.step || 0, cur.plan.length - 1)]?.title || '')}</div></div>` : '';
+  const tbar = teach && !aiPending ? `<div class="tbar">${(cur.step || 0) >= cur.plan.length - 1 ? '<button class="btn sm" data-teach="next">🏁 Summary</button>' : '<button class="btn sm" data-teach="next">▶ Next part</button>'}<button class="btn sm ghost" data-teach="simpler">🙋 Simpler</button><button class="btn sm ghost" data-teach="example">💡 Example</button><button class="btn sm ghost" data-teach="repeat">🔁 Repeat</button><button class="btn sm ghost" data-teach="quiz">📝 Quiz me</button><button class="btn sm ghost" data-teach="save">💾 Save questions</button><button class="btn sm line" data-teach="voice">${cur.voice ? '🔊 Voice on' : '🔇 Voice off'}</button></div>` : '';
+  box.innerHTML = lessonHead + (msgs.length ? msgs.map((m, i) => m.role === 'tool' ? `<div class="msg tool">✓ ${esc(m.content)}</div>` : `<div class="msg ${m.role === 'user' ? 'u' : 'a'}">${m.role === 'user' ? esc(m.content) : md(m.content) + `<div><button class="spk" data-speak="${i}" aria-label="Read aloud">🔊</button><button class="spk" data-teach="stop" aria-label="Stop reading">⏹</button></div>`}</div>`).join('') + tbar
     : `<div class="empty"><p>Hi${settings().name ? ' ' + esc(settings().name) : ''}! I'm your study tutor. I know your courses, class notes and deadlines. I can explain topics, quiz you, and save questions or deadlines for you.</p></div><div class="sugg">${sugg.map((x) => `<button data-sugg="${esc(x)}">${esc(x)}</button>`).join('')}</div>`)
     + (aiPending && aiPending.key === chatKey() ? `<div class="msg a" id="pend">${aiPending.text ? md(aiPending.text) : '<span class="spin"></span>'}</div>` : '');
   if (msgs.length || aiPending) requestAnimationFrame(() => box.lastElementChild?.scrollIntoView({ block: 'end' }));
@@ -807,6 +815,131 @@ function fileContext(cid, question, extra) {
   const list = docs.map((d) => `- ${d.name}${d.course ? ' (' + d.course + ')' : ''}${d.error ? ' — could not be read (' + d.error + ')' : d.scanned ? ' — scanned, no readable text' : ''}`).join('\n');
   return `\n\nFILES THE STUDENT UPLOADED:\n${list}${out ? '\n\nRELEVANT TEXT FROM THESE FILES (use it to answer; mention the file name):' + out : ''}`;
 }
+/* ---------- AI teacher ("Teach me") ---------- */
+const T_STYLE = {
+  simple: ['Simple & friendly', 'Simple and friendly, like a good lecturer explaining to one student.'],
+  exam: ['Exam-focused', 'Exam-focused: clear definitions, key points to remember, and how lecturers usually ask about it.'],
+  examples: ['Lots of examples', 'Very simple, with many real-life examples from Nigerian farms, markets and classrooms.'],
+  pidgin: ['English + Pidgin', 'Mix simple English with Nigerian Pidgin so it feels relatable, but keep technical terms and definitions in proper English.'],
+};
+const T_LEN = { short: 'Keep each part under 150 words.', normal: 'Keep each part about 150–250 words.', deep: 'Each part can be up to 400 words with more detail.' };
+let teachPre = null;
+function teachSources(cid) {
+  const c = course(cid); if (!c) return [];
+  const files = FILES.filter((f) => norm(f.course) === norm(c.code) && canRead(f) && !(D.filetext[f.id]?.scanned) && !(D.filetext[f.id]?.error && (D.filetext[f.id].tries || 0) >= 3));
+  const nLogs = Object.values(D.logs).filter((l) => l.courseId === cid).length;
+  return [...files.map((f) => [`file:${f.id}`, `📄 ${f.name}`]), ...(nLogs ? [['notes', `📝 My class notes (${nLogs})`]] : []), ['topic', '💡 A topic I type']];
+}
+function renderTeachSetup(v, segs) {
+  const cid = teachPre?.c || aiCourse || courseView || courses()[0]?.id;
+  const lessons = Object.values(D.chats).filter((c) => c.mode === 'teach').sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 6);
+  v.innerHTML = segs + `<div class="card sec" style="margin-top:14px"><h3>🎓 Your AI teacher</h3><p class="small muted" style="margin:6px 0 12px">Pick what to learn. The teacher plans a short lesson, explains it part by part like a lecturer, can read it aloud to you, and checks that you understood.</p>
+  <form class="f" id="teachF"><label>Course<select name="c">${courseOptions(cid)}</select></label>
+  <label>What should I teach?<select name="src" id="tSrc"></select></label>
+  <label id="tTopic">Topic<input name="topic" placeholder="e.g. Marketing margin and marketing channels"></label>
+  <label>Teaching style<select name="style">${Object.entries(T_STYLE).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
+  <label>How much detail<select name="len"><option value="short">Quick, short parts</option><option value="normal" selected>Normal</option><option value="deep">Detailed</option></select></label>
+  <label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="voice" checked style="width:22px;min-height:22px"> 🔊 Read the lesson aloud to me</label>
+  <button class="btn" id="tGo">🎓 Start the lesson</button><p class="note" id="tSt"></p></form></div>
+  ${lessons.length ? `<div class="sec"><header><h2>Continue a lesson</h2></header><div class="list">${lessons.map((l) => `<button class="tool" data-contlesson="${l.id}"><span class="i">🎓</span><span><b>${esc((l.title || 'Lesson').replace(/^🎓\s*/, ''))}</b><small>${esc(course(l.courseId)?.code || '')} · part ${Math.min((l.step || 0) + 1, (l.plan || []).length)} of ${(l.plan || []).length}</small></span></button>`).join('')}</div></div>` : ''}`;
+  const f = $('#teachF'), fill = () => { const opts = teachSources(f.c.value); $('#tSrc').innerHTML = opts.map(([v2, t]) => `<option value="${esc(v2)}" ${teachPre?.src === v2 ? 'selected' : ''}>${esc(t)}</option>`).join(''); $('#tTopic').hidden = $('#tSrc').value !== 'topic'; };
+  f.c.onchange = () => { teachPre = null; fill(); }; $('#tSrc').onchange = () => { $('#tTopic').hidden = $('#tSrc').value !== 'topic'; }; fill(); teachPre = null;
+  f.onsubmit = async (e) => {
+    e.preventDefault(); const st = $('#tSt'), btn = $('#tGo'); unlockSpeech();
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Preparing your lesson…';
+    try { await startLesson({ c: f.c.value, src: f.src.value, topic: f.topic.value.trim(), style: f.style.value, len: f.len.value, voice: f.voice.checked }, (m) => (st.textContent = m)); }
+    catch (er) { st.textContent = aiErr(er); btn.disabled = false; btn.textContent = '🎓 Start the lesson'; }
+  };
+}
+async function startLesson(o, status) {
+  const c = course(o.c); if (!c) throw new Error('Pick a course');
+  let srcName = '', srcText = '', topic = o.topic;
+  if (o.src.startsWith('file:')) {
+    const id = o.src.slice(5); let ft = D.filetext[id];
+    if (!ft || ft.error) { const f = FILES.find((x) => x.id === id); status('📄 Reading ' + (f?.name || 'the file') + '…'); if (f) await indexFile(f); ft = D.filetext[id]; }
+    if (!ft || ft.error || ft.scanned || !ft.text) throw new Error(ft?.scanned ? 'That file is scanned (no text). Pick another file or type a topic.' : 'I could not read that file. Pick another or type a topic.');
+    srcName = ft.name; srcText = ft.text;
+  } else if (o.src === 'notes') {
+    const logs = Object.values(D.logs).filter((l) => l.courseId === c.id).sort((a, b) => a.date.localeCompare(b.date));
+    srcName = `${c.code} class notes`; srcText = logs.map((l) => `${l.date} — ${l.topic}\n${l.notes || ''}`).join('\n\n');
+  } else if (!topic) throw new Error('Type the topic you want to learn.');
+  status('🧠 Planning your lesson…');
+  const n = o.len === 'short' ? '4 to 5' : o.len === 'deep' ? '6 to 9' : '5 to 7';
+  let plan = [], title = topic || srcName;
+  try {
+    const j = await sample.json(`You are planning a lesson for a 300-level Agricultural Education student in Nigeria (course ${c.code}${c.title ? ' – ' + c.title : ''}). ${srcText ? 'Base the lesson ONLY on this material:\n"""\n' + srcText.slice(0, 16000) + '\n"""' : 'The topic is: ' + topic + '. Use standard university-level content.'}\nSplit it into ${n} short parts in a good teaching order (basic ideas first). Return JSON {"title":"short lesson title","parts":[{"title":"part title","focus":"what this part covers, one sentence"}]}`);
+    plan = (j?.parts || []).filter((p) => p && p.title).slice(0, 12).map((p) => ({ title: String(p.title).slice(0, 90), focus: String(p.focus || '').slice(0, 220) }));
+    if (j?.title) title = String(j.title).slice(0, 80);
+  } catch (e) {}
+  if (!plan.length) plan = srcText ? srcText.split(/\n{2,}/).filter((x) => x.trim().length > 40).reduce((acc, x, i, arr) => { const k = Math.min(4, Math.floor((i * 5) / arr.length)); (acc[k] ||= { title: `Part ${k + 1}: ${x.trim().split('\n')[0].slice(0, 60)}`, focus: '' }); return acc; }, []).filter(Boolean)
+    : [['Introduction'], ['Key ideas'], ['How it works in practice'], ['Examples'], ['Summary']].map(([t]) => ({ title: t, focus: topic }));
+  setChat(uid()); aiCourse = c.id; aiTab = 'chat';
+  await save('chats', { id: chatId, mode: 'teach', courseId: c.id, title: '🎓 ' + title, created: Date.now(), plan, step: 0, style: o.style, len: o.len, voice: o.voice, topic: topic || '', att: srcText ? [{ name: srcName, text: srcText.slice(0, 60000) }] : [], messages: [] });
+  render(true);
+  sendChat(`Let's start. Teach me part 1: ${plan[0].title}`);
+}
+function teacherSys(cur, text) {
+  const k = Math.min(cur.step || 0, cur.plan.length - 1), p = cur.plan[k] || {};
+  return `You are a patient, encouraging university lecturer teaching ONE student (300-level Agricultural Education, Nigeria) through a lesson, the way a good teacher explains notes in class. Teaching style: ${(T_STYLE[cur.style] || T_STYLE.simple)[1]} ${T_LEN[cur.len] || T_LEN.normal}
+LESSON: ${(cur.title || '').replace(/^🎓\s*/, '')}${cur.topic ? ' (topic: ' + cur.topic + ')' : ''}
+PLAN: ${cur.plan.map((x, i) => `${i + 1}. ${x.title}${i === k ? ' (CURRENT)' : ''}`).join(' | ')}
+CURRENT PART ${k + 1} of ${cur.plan.length}: ${p.title}${p.focus ? ' — ' + p.focus : ''}
+How to teach:
+- Speak directly to the student ("you"), warm and clear, short paragraphs, **bold** key terms. Base what you teach on the material below; if it does not cover something, say so briefly and give the standard explanation.
+- When asked to teach a part: explain it step by step like in class, give one real-life example, then end with ONE short check question on its own line starting with "❓".
+- If the student answers your check question: say if it is right, kindly correct or add what is missing, then tell them to tap "Next part" when ready.
+- "Explain simpler", "example" or "repeat" requests are about the CURRENT PART only.
+- If asked to quiz: ask 3 short questions on the parts covered so far, one at a time, and wait for each answer.
+- After the last part: give a short summary of the whole lesson and suggest tapping "Save questions".
+${ACTIONS_HELP}
+${fileContext(cur.courseId, text + ' ' + p.title + ' ' + (p.focus || ''), (cur.att || []).map((a) => ({ ...a, attached: true })))}
+
+---
+Student's message:
+`;
+}
+async function teachAct(a) {
+  const cur = D.chats[chatId]; if (!cur || cur.mode !== 'teach') return;
+  if (a === 'voice') { const on = !cur.voice; await save('chats', { ...cur, voice: on }); if (!on) stopSpeech(); else unlockSpeech(); toast(on ? '🔊 I’ll read the lesson aloud' : '🔇 Read-aloud off'); return renderMsgs(); }
+  if (a === 'stop') { stopSpeech(); return; }
+  if (aiPending) return toast('Wait for the teacher to finish');
+  unlockSpeech();
+  const k = cur.step || 0, last = k >= cur.plan.length - 1;
+  if (a === 'next') {
+    if (last) return sendChat('That was the last part. Please give me a short summary of the whole lesson.');
+    await save('chats', { ...cur, step: k + 1 });
+    return sendChat(`Next part. Teach me part ${k + 2}: ${cur.plan[k + 1].title}`);
+  }
+  const say = { simpler: 'Please explain this part again in simpler words.', example: 'Give me another real-life example for this part.', repeat: 'Please repeat the main points of this part briefly.', quiz: 'Quiz me on what we have covered so far.', save: `Save 8 practice questions (mix of multiple choice and flashcards) from this lesson to ${course(cur.courseId)?.code || 'this course'}.` }[a];
+  if (say) sendChat(say);
+}
+/* read aloud + talk */
+let speechReady = false;
+function unlockSpeech() { try { if (!speechReady && 'speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); speechReady = true; } } catch (e) {} }
+function stopSpeech() { try { speechSynthesis.cancel(); } catch (e) {} }
+function pickVoice() { try { const vs = speechSynthesis.getVoices(); return vs.find((v) => /en[-_]NG/i.test(v.lang)) || vs.find((v) => /en[-_]GB/i.test(v.lang) && /female|google/i.test(v.name)) || vs.find((v) => /en[-_](GB|US)/i.test(v.lang)) || vs.find((v) => /^en/i.test(v.lang)) || null; } catch (e) { return null; } }
+function speak(text) {
+  if (!('speechSynthesis' in window)) return toast('Read-aloud isn’t supported in this browser');
+  stopSpeech();
+  const clean = String(text).replace(/<actions>[\s\S]*?(<\/actions>|$)/gi, '').replace(/[*#_`>|]/g, '').replace(/❓/g, ' Question: ').replace(/•/g, '').replace(/\n+/g, '. ').replace(/\s+/g, ' ');
+  const chunks = []; let buf = '';
+  for (const s of clean.match(/[^.!?]+[.!?]*/g) || [clean]) { if ((buf + s).length > 200 && buf) { chunks.push(buf); buf = s; } else buf += s; }
+  if (buf.trim()) chunks.push(buf);
+  const v = pickVoice(), rate = +(localStorage.getItem('sm_rate') || 1);
+  for (const ch of chunks) { const u = new SpeechSynthesisUtterance(ch.trim()); if (v) u.voice = v; u.lang = v?.lang || 'en-GB'; u.rate = rate; speechSynthesis.speak(u); }
+}
+const SRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+function listen() {
+  if (!SRec) return toast('Voice typing isn’t supported in this browser. Try Chrome.');
+  stopSpeech();
+  const r = new SRec(); r.lang = 'en-NG'; r.interimResults = true; r.maxAlternatives = 1;
+  const ta = $('#aiT'), mic = $('#aiMic'); let final = '';
+  mic?.classList.add('on'); toast('🎤 Listening… speak now');
+  r.onresult = (e) => { let t = ''; for (const res of e.results) { t += res[0].transcript; if (res.isFinal) final = t; } if (ta) ta.value = t; };
+  r.onerror = (e) => { mic?.classList.remove('on'); if (e.error === 'not-allowed') toast('Allow the microphone for StudyMate in your browser settings'); else if (e.error !== 'no-speech' && e.error !== 'aborted') toast('Voice error: ' + e.error); };
+  r.onend = () => { mic?.classList.remove('on'); const t = (final || ta?.value || '').trim(); if (t && !aiPending) { ta.value = ''; sendChat(t); } };
+  try { r.start(); } catch (e) { mic?.classList.remove('on'); }
+}
 function aiContext(cid) {
   const cs = cid ? [course(cid)].filter(Boolean) : courses(), ids = new Set(cs.map((c) => c.id));
   const L = [`Today is ${new Date().toDateString()}. Student's name: ${settings().name || 'unknown'}. Programme: Agricultural Education, 300 level, 2026/2027 session.`, 'COURSES:'];
@@ -865,7 +998,7 @@ async function sendChat(text) {
   status('Thinking…');
   const hist = msgs.filter((m) => m.role !== 'tool').slice(-12).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content).slice(0, 3000) }));
   while (hist.length && hist[0].role !== 'user') hist.shift();
-  const sys = `You are StudyMate's AI tutor for a university student studying Agricultural Education in Nigeria. Be friendly, clear and practical. Keep answers short (under 220 words) unless the student asks for more. Use simple English, short paragraphs and "- " bullets; use **bold** for key terms. When quizzing, ask one question at a time and wait for the answer. Use the student's own notes and uploaded files below where relevant (say which file you used), and say plainly when something is not in them. If a file is marked scanned, tell the student to attach photos of its pages instead.\n\n${ACTIONS_HELP}\n\nSTUDENT DATA:\n${aiContext(aiCourse)}${fileContext(aiCourse, text, (cur.att || []).map((a) => ({ ...a, attached: true })))}\n\n---\nStudent's message:\n`;
+  const sys = cur.mode === 'teach' ? teacherSys(cur, text) : `You are StudyMate's AI tutor for a university student studying Agricultural Education in Nigeria. Be friendly, clear and practical. Keep answers short (under 220 words) unless the student asks for more. Use simple English, short paragraphs and "- " bullets; use **bold** for key terms. When quizzing, ask one question at a time and wait for the answer. Use the student's own notes and uploaded files below where relevant (say which file you used), and say plainly when something is not in them. If a file is marked scanned, tell the student to attach photos of its pages instead.\n\n${ACTIONS_HELP}\n\nSTUDENT DATA:\n${aiContext(aiCourse)}${fileContext(aiCourse, text, (cur.att || []).map((a) => ({ ...a, attached: true })))}\n\n---\nStudent's message:\n`;
   hist[hist.length - 1] = { role: 'user', content: sys + hist[hist.length - 1].content };
   aiAbort = new AbortController();
   try {
@@ -879,12 +1012,13 @@ async function sendChat(text) {
       } catch (e) { notes = ["Couldn't save that automatically. Try: “save these as flashcards for AGE 305”."]; }
     }
     msgs = [...msgs, ...notes.map((t) => ({ role: 'tool', content: t })), { role: 'assistant', content: clean.slice(0, 6000) }];
+    if (D.chats[key]?.voice ?? cur.voice) speak(clean);
   } catch (e) {
     const m = e?.name === 'AbortError' ? 'Stopped.' : e?.message || 'Sorry, something went wrong. Please try again.';
     msgs = [...msgs, { role: 'assistant', content: m }];
   }
   aiPending = null; aiAbort = null;
-  await save('chats', { ...cur, messages: msgs.slice(-50) });
+  await save('chats', { ...cur, ...(D.chats[key] ? { step: D.chats[key].step, voice: D.chats[key].voice } : {}), messages: msgs.slice(-50) });
   renderMsgs();
 }
 function askAI(text, cid) { aiTab = 'chat'; if (cid !== undefined) aiCourse = cid; setChat(null); closeSheet(); go('ai'); setTimeout(() => { if (sample && !aiPending) sendChat(text); }, 150); }
@@ -1556,6 +1690,10 @@ document.addEventListener('click', async (e) => {
   if (d.course) return go('course-' + d.course);
   if (d.act) { const f = ACTS[d.act]; if (!f) return; const wasOpen = $('#sheet').classList.contains('on'); if (wasOpen) closeSheet(); setTimeout(() => f(d), wasOpen ? 260 : 0); return; }
   if (d.sugg) return aiPending ? null : sendChat(d.sugg);
+  if (d.teach) return teachAct(d.teach);
+  if (d.speak !== undefined) { const m = D.chats[chatKey()]?.messages?.[+d.speak]; if (m) speak(m.content); return; }
+  if (d.contlesson) { const l = D.chats[d.contlesson]; if (!l) return; setChat(l.id); aiCourse = l.courseId || ''; aiTab = 'chat'; return render(true); }
+  if (d.teachcourse !== undefined) { teachPre = { c: d.teachcourse }; aiTab = 'teach'; return go('ai'); }
   if (d.ask !== undefined) { aiTab = 'chat'; aiCourse = d.ask; setChat(null); return go('ai'); }
   if (d.explain) return explain(d.explain);
   if (d.item && d.item.startsWith('cl_')) { const st = settings(), raw = d.item.slice(3), done = { ...(st.classDone || {}) }; if (done[raw]) delete done[raw]; else { done[raw] = true; toast('Done! Nice work.'); } return save('settings', { ...st, id: 'main', classDone: done }); }
@@ -1606,6 +1744,7 @@ $('#rdIn').onclick = () => { if (!RD?.pdf) return; RD.zoom = Math.min(3, RD.zoom
 $('#rdOut').onclick = () => { if (!RD?.pdf) return; RD.zoom = Math.max(0.5, RD.zoom - 0.25); renderReader(RD.cur); };
 $('#rdMode').onclick = () => { if (!RD?.pdf) return; RD.mode = RD.mode === 'page' ? 'text' : 'page'; renderReader(RD.cur); };
 $('#rdAsk').onclick = askAboutPage;
+$('#rdTeach').onclick = () => { if (!RD) return; const c = findCourse(RD.courseCode); teachPre = { c: c?.id || aiCourse, src: 'file:' + RD.id }; closeReader(true); aiTab = 'teach'; go('ai'); };
 $('#rdQ').onclick = () => { if (!RD) return; const id = RD.id; closeReader(true); questionsFromFile(id); };
 $('#rdDl').onclick = (e) => { if (!RD) return e.preventDefault(); e.currentTarget.href = RD.url; e.currentTarget.download = RD.name; };
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && RD) closeReader(); });
