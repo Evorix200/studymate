@@ -585,7 +585,18 @@ async function grade(ok) {
 
 /* AI tutor */
 let aiPending = null, aiImage = null, aiAbort = null;
-const chatKey = () => aiCourse || 'all';
+let chatId = null; try { chatId = localStorage.getItem('sm_chat'); } catch (e) {}
+const chatKey = () => chatId || '';
+const setChat = (id) => { chatId = id; try { id ? localStorage.setItem('sm_chat', id) : localStorage.removeItem('sm_chat'); } catch (e) {} };
+const chatList = () => Object.values(D.chats).filter((c) => (c.messages || []).length).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+const chatTitle = (c) => c.title || (c.messages || []).find((m) => m.role === 'user')?.content?.replace(/\n📷.*$/, '').slice(0, 60) || 'Chat';
+function openHistory() {
+  const list = chatList();
+  openSheet(`${head('Chat history')}${list.length ? `<div class="menu">${list.map((c) => `<div class="row" style="gap:6px"><button style="flex:1" data-openchat="${c.id}"><span><b>${esc(chatTitle(c))}</b><small>${esc(c.courseId ? course(c.courseId)?.code || 'Course' : 'All courses')} · ${esc(c.updated ? new Date(c.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '')} · ${plural(c.messages.length, 'message')}</small></span></button><button class="x" data-delchat="${c.id}" aria-label="Delete chat" style="border:0;min-height:0;width:44px;justify-content:center">🗑</button></div>`).join('')}</div><p class="note">Tap a chat to continue it. Tap 🗑 twice to delete.</p>` : '<p class="muted">No saved chats yet. Every chat you start is saved here automatically.</p>'}`, (b) => {
+    $$('[data-openchat]', b).forEach((x) => (x.onclick = () => { const c = D.chats[x.dataset.openchat]; setChat(c.id); aiCourse = c.courseId || ''; closeSheet(); render(true); }));
+    $$('[data-delchat]', b).forEach((x) => (x.onclick = async () => { if (x.dataset.sure) { await remove('chats', x.dataset.delchat); if (chatId === x.dataset.delchat) setChat(null); toast('Chat deleted'); openHistory(); render(true); } else { x.dataset.sure = '1'; x.textContent = 'Delete?'; x.style.width = 'auto'; x.style.color = 'var(--red)'; } }));
+  });
+}
 function renderAI(force) {
   const v = $('#v-ai'), key = aiTab + '|' + aiCourse;
   if (!sample) {
@@ -604,11 +615,12 @@ function renderAI(force) {
       <p class="note">The AI uses your notes and topics. Always check its answers against your lecture notes.</p>`;
       return;
     }
-    v.innerHTML = segs + `<div class="row" style="margin-top:6px"><select id="aiC" aria-label="Course" style="flex:1;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card)"><option value="">All my courses</option>${courses().map((c) => `<option value="${c.id}" ${aiCourse === c.id ? 'selected' : ''}>${esc(c.code)}</option>`).join('')}</select><button class="btn sm line" id="aiClear">New chat</button></div>
+    v.innerHTML = segs + `<div class="row" style="margin-top:6px"><select id="aiC" aria-label="Course" style="flex:1;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card)"><option value="">All my courses</option>${courses().map((c) => `<option value="${c.id}" ${aiCourse === c.id ? 'selected' : ''}>${esc(c.code)}</option>`).join('')}</select><button class="btn sm line" id="aiHist">History</button><button class="btn sm" id="aiClear">+ New</button></div>
     <div class="msgs" id="msgs" aria-live="polite"></div>
     <form class="composer" id="aiF"><button type="button" class="iconbtn" id="aiPic" aria-label="Attach a photo" ${sampleImages ? '' : 'hidden'}>📷</button><input type="file" id="aiFile" accept="image/*" hidden><textarea id="aiT" rows="1" placeholder="Ask your tutor…"></textarea><button class="btn" id="aiSend" aria-label="Send">➤</button></form>`;
-    $('#aiC').onchange = (e) => { aiCourse = e.target.value; render(true); };
-    $('#aiClear').onclick = async () => { if (aiAbort) aiAbort.abort(); if (D.chats[chatKey()]) await remove('chats', chatKey()); renderMsgs(); };
+    $('#aiC').onchange = (e) => { aiCourse = e.target.value; const cur = D.chats[chatKey()]; if (cur && (cur.courseId || '') !== aiCourse) setChat(null); render(true); };
+    $('#aiClear').onclick = () => { if (aiPending) return toast('Wait for the answer first'); setChat(null); renderMsgs(); toast('New chat. Your old chat is saved in History.'); };
+    $('#aiHist').onclick = openHistory;
     $('#aiPic').onclick = () => $('#aiFile').click();
     $('#aiFile').onchange = (e) => { aiImage = e.target.files[0] || null; $('#aiPic').classList.toggle('on', !!aiImage); if (aiImage) toast('Photo attached. Now type your question.'); };
     const ta = $('#aiT'); ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
@@ -665,11 +677,12 @@ const ACTIONS_HELP = `If (and only if) the student asks you to save or add quest
 <actions>[{"type":"save_questions","course":"AGE 305","questions":[{"type":"mcq","topic":"Teaching methods","q":"Question?","a":"Right answer","options":["Right answer","Wrong 1","Wrong 2","Wrong 3"]},{"type":"flash","topic":"…","q":"…","a":"…"},{"type":"calc","topic":"…","q":"…","a":"…","steps":["step 1","step 2"]}]},{"type":"add_deadline","course":"AGE 301","title":"Test 1","kind":"test","date":"2027-01-15","time":"10:00"},{"type":"add_topics","course":"AGE 303","topics":["Topic A","Topic B"]}]</actions>
 Include only the actions asked for. Never mention or explain the block; just say briefly what you saved.`;
 async function sendChat(text) {
-  const key = chatKey(), prev = (D.chats[key]?.messages || []);
+  if (!chatId || !D.chats[chatId]) setChat(uid());
+  const key = chatId, cur = D.chats[key] || { id: key, courseId: aiCourse, title: text.slice(0, 60), created: Date.now(), messages: [] }, prev = cur.messages || [];
   const img = aiImage; aiImage = null; $('#aiPic')?.classList.remove('on'); const fi = $('#aiFile'); if (fi) fi.value = '';
   let msgs = [...prev, { role: 'user', content: text + (img ? '\n📷 (photo attached)' : '') }];
   aiPending = { key, text: '' };
-  await save('chats', { id: key, messages: msgs.slice(-30) });
+  await save('chats', { ...cur, messages: msgs.slice(-50) });
   renderMsgs();
   const hist = msgs.filter((m) => m.role !== 'tool').slice(-12).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content).slice(0, 3000) }));
   while (hist.length && hist[0].role !== 'user') hist.shift();
@@ -685,10 +698,10 @@ async function sendChat(text) {
     msgs = [...msgs, { role: 'assistant', content: m }];
   }
   aiPending = null; aiAbort = null;
-  await save('chats', { id: key, messages: msgs.slice(-30) });
+  await save('chats', { ...cur, messages: msgs.slice(-50) });
   renderMsgs();
 }
-function askAI(text, cid) { aiTab = 'chat'; if (cid !== undefined) aiCourse = cid; closeSheet(); go('ai'); setTimeout(() => { if (sample && !aiPending) sendChat(text); }, 150); }
+function askAI(text, cid) { aiTab = 'chat'; if (cid !== undefined) aiCourse = cid; setChat(null); closeSheet(); go('ai'); setTimeout(() => { if (sample && !aiPending) sendChat(text); }, 150); }
 
 /* Planner */
 function renderPlanner() {
@@ -1029,7 +1042,7 @@ document.addEventListener('click', async (e) => {
   if (d.course) return go('course-' + d.course);
   if (d.act) { const f = ACTS[d.act]; if (!f) return; const wasOpen = $('#sheet').classList.contains('on'); if (wasOpen) closeSheet(); setTimeout(() => f(d), wasOpen ? 260 : 0); return; }
   if (d.sugg) return aiPending ? null : sendChat(d.sugg);
-  if (d.ask !== undefined) { aiTab = 'chat'; aiCourse = d.ask; return go('ai'); }
+  if (d.ask !== undefined) { aiTab = 'chat'; aiCourse = d.ask; setChat(null); return go('ai'); }
   if (d.explain) return explain(d.explain);
   if (d.item) { const i = D.items[d.item]; if (!i.done) toast('Done! Nice work.'); return save('items', { ...i, done: !i.done }); }
   if (d.plan) { const p = D.plan[d.plan]; return save('plan', { ...p, done: !p.done }); }
