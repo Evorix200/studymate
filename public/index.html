@@ -134,6 +134,9 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 .iconbtn.on{border-color:var(--green);background:var(--green2)}
 .sugg{display:grid;gap:8px}.sugg button{text-align:left;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:11px 14px;cursor:pointer;font-weight:600}
 .msgs>*{scroll-margin-bottom:150px}
+.opt.picked{border-color:var(--blue);background:var(--blue2);font-weight:700}
+.exgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:6px}.exgrid button{min-height:40px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);font-weight:700;cursor:pointer}.exgrid .done{background:var(--blue2);border-color:var(--blue)}.exgrid .cur{outline:2px solid var(--blue)}.exgrid .flag{border-color:var(--amber);color:var(--amber)}
+.wkbars{display:flex;gap:4px;align-items:flex-end;height:48px}.wkbars span{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;width:12px;gap:2px}.wkbars i{display:block;width:10px;min-height:3px;border-radius:3px;background:var(--green)}.wkbars b{font-size:9px;color:var(--mute)}
 .tbar{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.tbar .btn{flex:1 1 auto}
 .spk{border:0;background:none;cursor:pointer;font-size:15px;padding:4px 6px;margin-top:4px;opacity:.75}
 .tool{display:flex;gap:12px;align-items:center;text-align:left;width:100%;border:1px solid var(--line);background:var(--card);border-radius:16px;padding:14px;cursor:pointer}
@@ -317,14 +320,14 @@ async function pollChanges() {
   } catch (e) {}
 }
 /* class space: shared by everyone on this site */
-const CL = { items: {}, packs: {}, courseinfo: {} };
+const CL = { items: {}, packs: {}, courseinfo: {}, scores: {} };
 let classSince = 0;
 try { const c = JSON.parse(localStorage.getItem('sm_class') || 'null'); if (c) Object.assign(CL, c); } catch (e) {}
 async function pullClass(full) {
   if (!token) return;
   try {
     const j = await api('class?since=' + (full ? 0 : classSince));
-    if (full) { CL.items = {}; CL.packs = {}; CL.courseinfo = {}; }
+    if (full) { CL.items = {}; CL.packs = {}; CL.courseinfo = {}; CL.scores = {}; }
     for (const it of j.items) { if (!CL[it.kind]) continue; if (it.deleted) delete CL[it.kind][it.id]; else CL[it.kind][it.id] = { ...it.data, id: it.id, by: it.by, updated: it.updated }; }
     classSince = j.now;
     try { localStorage.setItem('sm_class', JSON.stringify(CL)); } catch (e) {}
@@ -385,7 +388,7 @@ function signOut(expired) {
   if (token) api('logout', { method: 'POST' }).catch(() => {});
   token = null; try { localStorage.removeItem('sm_token'); } catch (e) {}
   for (const l of LISTS) D[l] = {};
-  CL.items = {}; CL.packs = {}; CL.courseinfo = {}; FILES = []; meInfo = null; try { localStorage.removeItem('sm_class'); } catch (e) {}
+  CL.items = {}; CL.packs = {}; CL.courseinfo = {}; CL.scores = {}; FILES = []; exam = null; meInfo = null; try { localStorage.removeItem('sm_class'); } catch (e) {}
   sample = null; showLogin(expired ? 'Your session ended. Please sign in again.' : '');
 }
 function showLogin(msg, tab = 'in') {
@@ -462,10 +465,11 @@ addEventListener('hashchange', readHash);
 function render(force) {
   $$('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + route));
   $$('.tab').forEach((t) => t.classList.toggle('on', t.dataset.go === route));
-  $('#addBtn').hidden = (route === 'ai' && aiTab === 'chat') || (route === 'practice' && !!session);
+  $('#addBtn').hidden = (route === 'ai' && aiTab === 'chat') || (route === 'practice' && (!!session || !!exam));
   const view = $('#v-' + route), ae = document.activeElement;
   const typing = ae && view.contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName);
   if (route === 'ai') return renderAI(force);
+  if (route === 'practice' && exam) return renderExam();
   if (route === 'practice' && pTab === 'cards' && !session) return renderPractice(force);
   if (typing && !force) return;
   if (route === 'today') renderToday();
@@ -504,6 +508,7 @@ function renderToday() {
     <button class="stat" data-act="review"><b>${nDue}</b><span>questions to review</span></button>
     <button class="stat green" data-act="quiz"><b>${avg === null ? '–' : avg + '%'}</b><span>quiz average</span></button>
   </div>
+  ${streakCard()}
   ${nx ? `<div class="next" style="background:${clsColor(nx.c)}"><div><small>Next class</small><div class="big">${esc(clsName(nx.c))}</div><small>${esc(fmtTime(nx.c.start))}–${esc(fmtTime(nx.c.end))}${nx.c.venue ? ' · ' + esc(nx.c.venue) : ''}</small></div><div class="when">${nx.k === 0 ? (nx.c.start <= nowHM() ? 'Now' : 'Today') : nx.k === 1 ? 'Tomorrow' : esc(DAYS[parseD(nx.date).getDay()])}</div></div>` : ''}
   <div class="sec"><header><h2>Deadlines</h2><button class="link" data-act="addItem">+ Add</button></header>
   ${shown.length ? `<div class="list">${shown.slice(0, 5).map(itemRow).join('')}</div>${open.length > 5 ? `<button class="link" data-go="planner">See all ${open.length} deadlines →</button>` : ''}`
@@ -550,13 +555,15 @@ function renderCourse(id) {
   <div class="card" style="margin-top:6px"><div class="row sb"><h1 style="color:${cColor(c)}">${esc(c.code)}</h1><button class="btn sm line" data-edit-course="${id}">Edit</button></div>
   <p style="margin:4px 0 0" class="${c.title ? '' : 'muted'}">${esc(c.title || 'No title yet. Tap Edit to add it.')}</p>${cls.length ? `<p class="small muted" style="margin:4px 0 0">${cls.map((x) => `${esc(DAYS[x.day].slice(0, 3))} ${esc(fmtTime(x.start))}–${esc(fmtTime(x.end))}`).join(' · ')}</p>` : ''}
   <div class="prog" style="margin-top:12px"><i style="width:${s.pct}%"></i></div><div class="meta"><span class="pill green">${s.pct}% of topics done</span><span class="pill">${plural(s.cards, 'question')}</span>${s.quiz !== null ? `<span class="pill">Quiz avg ${s.quiz}%</span>` : ''}</div>
-  <div class="chips" style="margin-top:12px"><button class="btn sm" data-act="quiz" data-c="${id}">Quiz</button><button class="btn sm ghost" data-act="flash" data-c="${id}">Flashcards</button><button class="btn sm ghost" data-teachcourse="${id}">🎓 Teach me</button><button class="btn sm ghost" data-ask="${id}">💬 Ask AI</button><button class="btn sm ghost" data-act="material" data-c="${id}">✨ Notes → questions</button></div></div>
+  ${sample && (!c.title || !topicsOf(c).length) ? `<button class="btn sm green" style="margin-top:10px" data-autofill="${id}">✨ Fill title & topics from my files</button>` : ''}
+  <div class="chips" style="margin-top:12px"><button class="btn sm" data-act="quiz" data-c="${id}">Quiz</button><button class="btn sm ghost" data-act="exam" data-c="${id}">📝 Mock exam</button><button class="btn sm ghost" data-act="flash" data-c="${id}">Flashcards</button><button class="btn sm ghost" data-teachcourse="${id}">🎓 Teach me</button><button class="btn sm ghost" data-ask="${id}">💬 Ask AI</button><button class="btn sm ghost" data-act="material" data-c="${id}">✨ Notes → questions</button></div></div>
   <div class="sec"><header><h2>Class log</h2><button class="btn sm" data-act="addLog" data-c="${id}">+ Class note</button></header>
   ${logs.length ? `<div class="list">${logs.map((l) => `<div class="log" style="--c:${cColor(c)}"><small>${esc(fmtDate(l.date))}</small><div class="row sb"><b>${esc(l.topic)}</b><span><button class="x" data-q-log="${l.id}" aria-label="Make questions from this note" title="Make questions">✨</button><button class="x" data-del-log="${l.id}" aria-label="Delete note">×</button></span></div>${l.notes ? `<p>${esc(l.notes)}</p>` : ''}</div>`).join('')}</div>` : '<p class="muted small">After each class, add what was taught and a few notes. Tap ✨ on a note later to turn it into questions.</p>'}</div>
   <div class="sec"><header><h2>Topics</h2><span class="chips"><button class="link" data-act="topics" data-c="${id}">+ Add</button>${sample ? `<button class="link" data-act="outline" data-c="${id}">From outline</button>` : ''}</span></header>
   ${topicsOf(c).length ? `<div class="card">${topicsOf(c).map((t) => `<div class="topic ${t.done ? 'done' : ''}"><button class="check ${t.done ? 'on' : ''}" data-topic="${t.id}" aria-label="Done">${t.done ? '✓' : ''}</button><span>${esc(t.title)}</span><button class="x" data-del-topic="${t.id}" aria-label="Delete topic">×</button></div>`).join('')}</div>`
     : `<p class="muted small">Add the topics from your course outline. They become your checklist and your exam reading plan.</p>`}</div>
   ${filesSection(c)}
+  ${pastSection(c)}
   <div class="sec"><header><h2>Summaries & formulas</h2><button class="link" data-act="material" data-c="${id}">+ Add</button></header>
   ${mats.length ? `<div class="list">${mats.map((m) => `<div class="card mat"><div class="row sb"><h3>${esc(m.title)}</h3><button class="x" data-del-mat="${m.id}" aria-label="Delete">×</button></div><p style="margin:0;white-space:pre-wrap">${esc(m.summary)}</p>
     ${(m.formulas || []).length ? `<ul>${m.formulas.map((f) => `<li><b>${esc(f.name)}</b>: <span class="formula">${esc(f.formula)}</span>${f.meaning ? ` <span class="muted small">${esc(f.meaning)}</span>` : ''}</li>`).join('')}</ul>` : ''}</div>`).join('')}</div>` : `<p class="muted small">Paste notes, snap a photo or pick a PDF with “Notes → questions”. StudyMate saves a summary, formulas and questions here.</p>`}</div>
@@ -572,13 +579,15 @@ function renderPractice(force) {
   const segs = `<h1>Practice</h1><div class="seg" role="tablist">${[['quiz', 'Quiz'], ['cards', 'Flashcards'], ['review', 'Review missed']].map(([k, t]) => `<button class="${pTab === k ? 'on' : ''}" data-ptab="${k}">${t}</button>`).join('')}</div>`;
   if (!all.length && pTab !== 'cards') {
     v.dataset.key = ''; v.innerHTML = segs + `<div class="empty sec"><img src="img/practice.webp" alt="A student practising on a phone"><p>No questions yet. Make them from your notes, ask the AI tutor, or load sample questions to see how it works.</p>
-    <div class="list" style="max-width:320px;margin:auto">${cs.length ? `<button class="btn" data-act="material">✨ Notes → questions</button><button class="btn ghost" data-act="aiq">💬 Ask AI to make questions</button><button class="btn ghost" data-act="addCard">+ Write my own flashcard</button>` : ''}<button class="btn line" data-act="loadSample">Load sample questions</button></div></div>${packsSection()}`;
+    <div class="list" style="max-width:320px;margin:auto">${cs.length ? `<button class="btn" data-act="material">✨ Notes → questions</button><button class="btn ghost" data-act="aiq">💬 Ask AI to make questions</button><button class="btn ghost" data-act="addCard">+ Write my own flashcard</button>` : ''}<button class="btn line" data-act="loadSample">Load sample questions</button>${sample && cs.length ? '<button class="btn line" data-act="exam">📝 Mock exam (AI makes the questions)</button>' : ''}</div></div>${packsSection()}${boardSection()}`;
     return;
   }
   if (pTab === 'quiz') {
     v.dataset.key = '';
     const hist = quizzes().slice(0, 8);
-    v.innerHTML = segs + `<div class="sec" style="margin-top:14px"><button class="hero" data-act="quiz"><img src="img/practice.webp" alt=""><div><b>Start a quiz</b><span>Pick a course, number of questions and a timer. ${plural(all.length, 'question')} available.</span></div></button></div>
+    v.innerHTML = segs + `<div class="sec" style="margin-top:14px"><button class="hero" data-act="quiz"><img src="img/practice.webp" alt=""><div><b>Start a quiz</b><span>Pick a course, number of questions and a timer. ${plural(all.length, 'question')} available.</span></div></button>
+    <button class="hero" data-act="exam" style="margin-top:10px;background:#0b1f5c"><img src="img/exam.webp" alt=""><div><b>📝 Mock exam</b><span>Timed, no hints, graded A–F with your weak topics.</span></div></button></div>
+    ${boardSection()}
     <div class="sec"><header><h2>Quiz by course</h2></header><div class="card">${cs.map((c) => { const n = cardsOf(c.id).length, a = quizAvg(c.id);
       return `<div class="hist"><div><b style="color:${cColor(c)}">${esc(c.code)}</b><div class="small muted">${plural(n, 'question')}${a !== null ? ` · avg ${a}%` : ''}</div></div>${n ? `<button class="btn sm" data-act="quiz" data-c="${c.id}">Quiz</button>` : `<button class="btn sm ghost" data-act="aiq" data-c="${c.id}">Add</button>`}</div>`; }).join('')}</div></div>
     ${packsSection()}
@@ -625,7 +634,7 @@ function renderLib() {
 
 function startSession(o) {
   let pool = o.ids ? o.ids.map((id) => D.cards[id]).filter(Boolean) : cardsOf(o.courseId || undefined);
-  if (o.mode === 'review') pool = pool.filter((c) => (c.next || '') <= today());
+  if (o.mode === 'review' && !o.ids) pool = pool.filter((c) => (c.next || '') <= today());
   if (!pool.length) { toast(o.mode === 'review' ? 'Nothing to review right now' : 'No questions yet for this choice'); return; }
   pool = o.mode === 'flip' ? pool : shuffle(pool).slice(0, o.count || 20);
   session = { ...o, queue: pool.map((c) => c.id), i: 0, right: 0, wrong: 0, revealed: false, picked: null, missed: [], start: Date.now(), ends: o.minutes ? Date.now() + o.minutes * 60000 : 0, done: false };
@@ -637,6 +646,7 @@ function finishSession() {
   if (!session || session.done) return;
   session.done = true; clearInterval(timerInt);
   const total = session.right + session.wrong;
+  if (session.mode === 'quiz' && total) track('quiz');
   if (session.mode === 'quiz' && total) save('quizzes', { id: uid(), courseId: session.courseId || '', date: today(), at: Date.now(), total, right: session.right, pct: Math.round((session.right / total) * 100), secs: Math.round((Date.now() - session.start) / 1000) });
   render(true);
 }
@@ -672,7 +682,7 @@ function renderSession() {
   ${rev && sample ? `<button class="btn line" data-explain="${c.id}">Explain</button>` : ''}</div></div>`;
 }
 async function grade(ok) {
-  const s = session, c = { ...D.cards[s.queue[s.i]] };
+  const s = session, c = { ...D.cards[s.queue[s.i]] }; track('q');
   if (ok) { c.box = Math.min(5, (c.box || 1) + 1); c.right = (c.right || 0) + 1; s.right++; }
   else { c.box = 1; c.wrong = (c.wrong || 0) + 1; s.wrong++; s.missed.push(c.id); if (s.mode === 'review' && s.queue.filter((x) => x === c.id).length < 3) s.queue.push(c.id); }
   c.next = addDays(today(), INTERVAL[c.box]);
@@ -1093,6 +1103,7 @@ async function sendChat(text) {
       } catch (e) { notes = ["Couldn't save that automatically. Try: “save these as flashcards for AGE 305”."]; }
     }
     msgs = [...msgs, ...notes.map((t) => ({ role: 'tool', content: t })), { role: 'assistant', content: clean.slice(0, 6000) }];
+    if (cur.mode === 'teach') track('lesson');
     if (live.on) live.onReply(clean); else if (D.chats[key]?.voice ?? cur.voice) speak(clean);
   } catch (e) {
     const m = e?.name === 'AbortError' ? 'Stopped.' : e?.message || 'Sorry, something went wrong. Please try again.';
@@ -1247,7 +1258,7 @@ function formLog(cid) {
   <label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="mark" checked style="width:22px;min-height:22px"> Add/tick this topic as covered</label>
   ${sample ? '<label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="mkq" style="width:22px;min-height:22px"> ✨ Also make practice questions from this note</label>' : ''}<button class="btn">Save note</button></form>`, (b) => {
     $('form', b).onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target), co = f.get('courseId'), topic = f.get('topic').trim(), notes = f.get('notes').trim();
-      const log = await save('logs', { id: uid(), courseId: co, date: f.get('date'), topic, notes });
+      const log = await save('logs', { id: uid(), courseId: co, date: f.get('date'), topic, notes }); track('note');
       if (f.get('mark')) { const c = course(co); const t = topicsOf(c).find((x) => x.title.toLowerCase() === topic.toLowerCase());
         await save('courses', { ...c, topics: t ? topicsOf(c).map((x) => (x.id === t.id ? { ...x, done: true } : x)) : [...topicsOf(c), { id: uid(), title: topic, done: true }] }); }
       closeSheet(); toast('Class note saved');
@@ -1645,7 +1656,7 @@ let RD = null; // { id, name, type, file, pdf, pages, zoom, mode, url }
 const ensurePdfJs = () => (pdfReady ||= (async () => { const v = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/'; await loadScript(v + 'pdf.worker.min.js'); await loadScript(v + 'pdf.min.js'); })());
 const lastPage = (id, n) => { try { if (n) localStorage.setItem('sm_pg_' + id, n); return +(localStorage.getItem('sm_pg_' + id) || 1); } catch (e) { return 1; } };
 async function openReader(id) {
-  const f = FILES.find((x) => x.id === id); if (!f) return;
+  const f = FILES.find((x) => x.id === id); if (!f) return; track('read');
   const box = $('#reader'); box.hidden = false; document.body.style.overflow = 'hidden'; try { history.pushState({ reader: 1 }, ''); } catch (e) {}
   $('#rdName').textContent = f.name; $('#rdPage').textContent = ''; $('#rdBody').innerHTML = '<div class="empty" style="padding-top:30vh"><span class="spin"></span><p>Opening…</p></div>';
   try {
@@ -1707,6 +1718,213 @@ async function askAboutPage() {
   askAI(`Explain ${label.includes('page') ? 'this page' : 'this file'} (${label}) simply: the main points, key terms, and anything likely to come out in a test.`, c?.id || '');
 }
 
+/* ---------- 1. fill course title & topics from files ---------- */
+async function autofillCourse(cid) {
+  const c = course(cid); if (!c) return;
+  if (!sample) return toast('The AI is not available right now');
+  toast('✨ Reading your ' + c.code + ' files…');
+  try { await ensureIndexed(cid); } catch (e) {}
+  const docs = Object.values(D.filetext).filter((d) => norm(d.course) === norm(c.code) && d.text && !d.error && !d.scanned);
+  const logs = Object.values(D.logs).filter((l) => l.courseId === cid);
+  if (!docs.length && !logs.length) return toast('Upload the course outline or your notes to ' + c.code + ' first (Files → + Upload).');
+  const mat = [...docs.map((d) => `FILE "${d.name}":\n${d.text.slice(0, 9000)}`), logs.length ? 'CLASS NOTES:\n' + logs.map((l) => `${l.topic}: ${(l.notes || '').slice(0, 300)}`).join('\n') : ''].join('\n\n').slice(0, 20000);
+  try {
+    const j = await sample.json(`This is study material for the university course ${c.code} (Agricultural Education, Nigeria). From it, work out the course title and the list of topics a student must study, in teaching order. If the material states the official course title, use it exactly. Return JSON {"title":"course title","topics":["topic", "..."]} with 6 to 25 short topic names.\n\nMATERIAL:\n${mat}`);
+    const have = new Set(topicsOf(c).map((t) => t.title.toLowerCase()));
+    const add = (j?.topics || []).map((t) => String(t).trim()).filter((t) => t && !have.has(t.toLowerCase())).slice(0, 30);
+    const saved = await save('courses', { ...c, title: c.title || String(j?.title || '').slice(0, 90), topics: [...topicsOf(c), ...add.map((title) => ({ id: uid(), title, done: false }))] });
+    shareCourseInfo(saved);
+    toast(`${c.code}: ${saved.title ? 'title and ' : ''}${plural(add.length, 'topic')} added`);
+  } catch (e) { toast(aiErr(e)); }
+}
+
+/* ---------- 3. streaks & weekly summary ---------- */
+let actTimer = null, actPending = {};
+function track(kind, n = 1) {
+  actPending[kind] = (actPending[kind] || 0) + n;
+  clearTimeout(actTimer);
+  actTimer = setTimeout(() => {
+    const st = settings(), act = { ...(st.act || {}) }, d = today();
+    act[d] = { ...(act[d] || {}) }; for (const [k, v] of Object.entries(actPending)) act[d][k] = (act[d][k] || 0) + v;
+    actPending = {};
+    const cut = addDays(today(), -70); for (const k of Object.keys(act)) if (k < cut) delete act[k];
+    save('settings', { ...st, id: 'main', act }); if (typeof pushScore === 'function') pushScore();
+  }, 1500);
+}
+const dayTotal = (a) => Object.values(a || {}).reduce((s, v) => s + v, 0);
+function streak() {
+  const act = settings().act || {}; let d = today(), n = 0;
+  if (!dayTotal(act[d])) d = addDays(d, -1);
+  while (dayTotal(act[d]) > 0) { n++; d = addDays(d, -1); }
+  return n;
+}
+function weekStats(offsetWeeks = 0) {
+  const act = settings().act || {}, now = parseD(today()), dow = (now.getDay() + 6) % 7; // Monday = 0
+  const mon = addDays(today(), -dow - 7 * offsetWeeks), days = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+  const sum = (k) => days.reduce((s, d) => s + ((act[d] || {})[k] || 0), 0);
+  return { days, perDay: days.map((d) => dayTotal(act[d])), q: sum('q'), quiz: sum('quiz'), exam: sum('exam'), lesson: sum('lesson'), read: sum('read'), note: sum('note'), active: days.filter((d) => dayTotal(act[d]) > 0).length };
+}
+function streakCard() {
+  const s = streak(), w = weekStats(), max = Math.max(1, ...w.perDay), lw = weekStats(1);
+  const weakest = courses().map((c) => ({ c, a: quizAvg(c.id) })).filter((x) => x.a !== null).sort((a, b) => a.a - b.a)[0];
+  const isMon = new Date().getDay() === 1;
+  return `<div class="card sec" style="margin-top:14px"><div class="row sb"><div><div style="font-size:22px;font-weight:800">🔥 ${plural(s, 'day')} streak</div><div class="small muted">${s ? 'Study a little every day to keep it going.' : 'Answer a few questions today to start a streak.'}</div></div>
+  <div class="wkbars">${w.perDay.map((v, i) => `<span title="${esc(fmtDate(w.days[i]))}"><i style="height:${Math.round((v / max) * 100)}%;${v ? '' : 'background:var(--line)'}"></i><b>${'MTWTFSS'[i]}</b></span>`).join('')}</div></div>
+  <div class="small" style="margin-top:8px"><b>This week:</b> ${plural(w.q, 'question')} · ${plural(w.quiz + w.exam, 'quiz', )}${w.exam ? ` (${w.exam} mock)` : ''} · ${plural(w.lesson, 'lesson part')} · ${plural(w.note, 'class note')}</div>
+  ${isMon && dayTotal({ a: lw.q + lw.quiz + lw.lesson }) ? `<div class="small muted" style="margin-top:4px">Last week: ${plural(lw.active, 'study day')}, ${plural(lw.q, 'question')}, ${plural(lw.quiz + lw.exam, 'quiz')}.</div>` : ''}
+  ${weakest && weakest.a < 60 ? `<div class="row" style="margin-top:8px;gap:8px"><span class="small" style="flex:1">Weakest right now: <b>${esc(weakest.c.code)}</b> (${weakest.a}% quiz average)</span><button class="btn sm ghost" data-teachcourse="${weakest.c.id}">🎓 Teach me</button></div>` : ''}</div>`;
+}
+
+/* ---------- 2. mock exam ---------- */
+let exam = null, examTimer = null;
+const GRADES = [[70, 'A'], [60, 'B'], [50, 'C'], [45, 'D'], [40, 'E'], [0, 'F']];
+const gradeOf = (p) => GRADES.find(([m]) => p >= m)[1];
+function formExam(cid) {
+  if (needCourse()) return;
+  cid = cid || courseView || courses()[0]?.id;
+  openSheet(`${head('📝 Mock exam')}<p class="small muted">Like the real exam: a timer, no answers shown until you submit, then your grade and your weak topics.</p><form class="f"><label>Course<select name="c">${courseOptions(cid)}</select></label>
+  <div class="two"><label>Questions<select name="n"><option>20</option><option selected>30</option><option>40</option><option>50</option></select></label><label>Time<select name="m"><option value="20">20 min</option><option value="30" selected>30 min</option><option value="45">45 min</option><option value="60">60 min</option><option value="90">90 min</option></select></label></div>
+  ${sample ? '<label style="display:flex;align-items:center;gap:10px;font-weight:500"><input type="checkbox" name="ai" checked style="width:22px;min-height:22px"> ✨ If I don’t have enough questions, make more from my files and notes</label>' : ''}
+  <button class="btn" id="go">Start mock exam</button><p class="note" id="st"></p></form>`, (b) => {
+    $('form', b).onsubmit = async (e) => {
+      e.preventDefault(); const f = new FormData(e.target), st = $('#st', b), btn = $('#go', b);
+      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Preparing…';
+      try { await startExam(f.get('c'), +f.get('n'), +f.get('m'), !!f.get('ai'), (m) => (st.textContent = m)); closeSheet(); }
+      catch (er) { st.textContent = aiErr(er); btn.disabled = false; btn.textContent = 'Start mock exam'; }
+    };
+  });
+}
+async function startExam(cid, n, minutes, useAI, status) {
+  const c = course(cid);
+  const mcqs = () => cardsOf(cid).filter((x) => x.type === 'mcq' && (x.options || []).length >= 2);
+  if (mcqs().length < n && useAI && sample) {
+    try { await ensureIndexed(cid, status); } catch (e) {}
+    const docs = Object.values(D.filetext).filter((d) => norm(d.course) === norm(c.code) && d.text && !d.error && !d.scanned);
+    const logs = Object.values(D.logs).filter((l) => l.courseId === cid);
+    const mat = [...docs.map((d) => d.text.slice(0, 7000)), ...logs.map((l) => `${l.topic}: ${l.notes || ''}`)].join('\n\n').slice(0, 14000);
+    const need = Math.min(25, n - mcqs().length);
+    status(`✨ Making ${need} exam questions for ${c.code}…`);
+    const j = await sample.json(`Write ${need} university exam multiple-choice questions for ${c.code}${c.title ? ' – ' + c.title : ''} (Agricultural Education, Nigeria)${mat ? ', based ONLY on this material' : (topicsOf(c).length ? ' covering these topics: ' + topicsOf(c).map((t) => t.title).join('; ') : '')}. Each has 4 options and exactly one correct answer. Mix easy, medium and hard. Return JSON {"questions":[{"type":"mcq","topic":"short topic","q":"question","a":"correct option text","options":["4 options, one equal to a"]}]}${mat ? '\n\nMATERIAL:\n' + mat : ''}`, { modelTier: 'default' });
+    await saveQuestions(cid, (j?.questions || []).map((q) => ({ ...q, type: 'mcq' })));
+  }
+  const pool = shuffle(mcqs()).slice(0, n);
+  if (pool.length < 5) throw new Error(`Not enough multiple-choice questions for ${c.code} yet (${pool.length}). Upload notes or make questions first.`);
+  exam = { courseId: cid, ids: pool.map((x) => x.id), ans: {}, flag: {}, i: 0, start: Date.now(), ends: Date.now() + minutes * 60000, minutes, done: false };
+  clearInterval(examTimer);
+  examTimer = setInterval(() => { if (!exam || exam.done) return clearInterval(examTimer); const left = exam.ends - Date.now(); const t = $('#exTimer'); if (left <= 0) { toast("⏰ Time's up! Submitting."); submitExam(); } else if (t) { t.textContent = `${Math.floor(left / 60000)}:${pad(Math.floor((left % 60000) / 1000))}`; t.classList.toggle('low', left < 120000); } }, 1000);
+  session = null; go('practice'); render(true);
+}
+function renderExam() {
+  const v = $('#v-practice'), ex = exam, c = course(ex.courseId);
+  if (ex.done) return renderExamResult();
+  const q = D.cards[ex.ids[ex.i]], left = Math.max(0, ex.ends - Date.now()), answered = Object.keys(ex.ans).length;
+  v.innerHTML = `<div class="qtop"><button class="link" data-exam="quit">✕ Quit</button><span class="small muted">📝 ${esc(c?.code || '')} mock · ${ex.i + 1}/${ex.ids.length}</span><span class="timer ${left < 120000 ? 'low' : ''}" id="exTimer">${Math.floor(left / 60000)}:${pad(Math.floor((left % 60000) / 1000))}</span></div>
+  <div class="qbar"><i style="width:${(answered / ex.ids.length) * 100}%"></i></div>
+  <div class="qcard"><div class="row sb"><span class="pill">${esc(q?.topic || 'Question')}</span><button class="link" data-exam="flag">${ex.flag[ex.i] ? '🚩 Flagged' : '⚑ Flag'}</button></div>
+  <div class="q">${esc(q?.q || '(question missing)')}</div>
+  <div class="list">${(q?.options || []).map((o, k) => `<button class="opt ${ex.ans[ex.i] === o ? 'picked' : ''}" data-exopt="${k}">${'ABCDEF'[k]}. ${esc(o)}</button>`).join('')}</div>
+  <div class="qnav"><button class="btn line" data-exam="prev" ${ex.i ? '' : 'disabled'}>← Back</button>${ex.i < ex.ids.length - 1 ? '<button class="btn" data-exam="next">Next →</button>' : '<button class="btn green" data-exam="submit">Submit exam</button>'}</div></div>
+  <div class="sec"><div class="exgrid">${ex.ids.map((_, k) => `<button class="${k === ex.i ? 'cur' : ''} ${ex.ans[k] !== undefined ? 'done' : ''} ${ex.flag[k] ? 'flag' : ''}" data-exgo="${k}">${k + 1}</button>`).join('')}</div>
+  <p class="note">${answered} of ${ex.ids.length} answered. Tap a number to jump. <button class="link" data-exam="submit" style="padding:0;min-height:0">Submit now</button></p></div>`;
+}
+async function submitExam(confirmed) {
+  if (!exam || exam.done) return;
+  const missing = exam.ids.length - Object.keys(exam.ans).length;
+  if (!confirmed && missing && exam.ends > Date.now()) return openSheet(`${head('Submit exam?')}<p>You have <b>${plural(missing, 'unanswered question')}</b>. Unanswered questions count as wrong.</p><button class="btn wide" data-exam="submit2">Submit anyway</button><button class="btn line wide" style="margin-top:8px" data-close>Keep going</button>`);
+  closeSheet(); clearInterval(examTimer);
+  const per = {}; let right = 0;
+  const results = exam.ids.map((id, k) => { const q = D.cards[id], ok = !!q && exam.ans[k] === q.a; if (ok) right++; const t = q?.topic || 'Other'; per[t] ||= { r: 0, n: 0 }; per[t].n++; if (ok) per[t].r++; return { id, ok, picked: exam.ans[k] }; });
+  const pct = Math.round((right / exam.ids.length) * 100);
+  Object.assign(exam, { done: true, results, per, right, pct, grade: gradeOf(pct), secs: Math.round((Date.now() - exam.start) / 1000) });
+  await save('quizzes', { id: uid(), kind: 'exam', courseId: exam.courseId, date: today(), at: Date.now(), total: exam.ids.length, right, pct, grade: exam.grade, secs: exam.secs, topics: Object.fromEntries(Object.entries(per).map(([t, x]) => [t, Math.round((x.r / x.n) * 100)])) });
+  for (const r of results) { const c = D.cards[r.id]; if (!c) continue; await save('cards', r.ok ? { ...c, right: (c.right || 0) + 1, box: Math.min(5, (c.box || 1) + 1), next: addDays(today(), INTERVAL[Math.min(5, (c.box || 1) + 1)]) } : { ...c, wrong: (c.wrong || 0) + 1, box: 1, next: today() }); }
+  track('exam'); track('q', exam.ids.length);
+  render(true); window.scrollTo(0, 0);
+}
+function renderExamResult() {
+  const v = $('#v-practice'), ex = exam, c = course(ex.courseId);
+  const weak = Object.entries(ex.per).map(([t, x]) => [t, Math.round((x.r / x.n) * 100), x.n]).sort((a, b) => a[1] - b[1]);
+  v.innerHTML = `<div class="empty"><div style="font-size:64px;font-weight:800;color:${ex.pct >= 50 ? 'var(--green)' : 'var(--red)'}">${ex.grade}</div><h1>${ex.pct}% in ${esc(c?.code || '')}</h1><p>${ex.right} of ${ex.ids.length} correct · ${Math.round(ex.secs / 60) || '<1'} min. ${ex.pct >= 70 ? 'Excellent work!' : ex.pct >= 50 ? 'Good, keep pushing.' : 'Don’t worry — focus on the weak topics below.'}</p></div>
+  <div class="sec"><header><h2>By topic</h2></header><div class="card">${weak.map(([t, p, n]) => `<div class="weak"><span>${esc(t)} <span class="small muted">(${n})</span></span><span class="pill ${p >= 70 ? 'green' : p >= 50 ? 'amber' : 'red'}">${p}%</span></div>`).join('')}</div></div>
+  <div class="sec list"><button class="btn" data-exam="practise">Practise my mistakes</button>${sample && weak[0] && weak[0][1] < 70 ? `<button class="btn ghost" data-exam="teach">🎓 Teach me my weak topics</button>` : ''}<button class="btn line" data-exam="review">Review all answers</button><button class="btn line" data-exam="close">Done</button></div>
+  <div id="exReview"></div>`;
+}
+
+/* ---------- 4. class leaderboard (opt-in) ---------- */
+const isoWeek = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7)); const w1 = new Date(d.getFullYear(), 0, 4); return `${d.getFullYear()}-W${pad(1 + Math.round(((d - w1) / 864e5 - 3 + ((w1.getDay() + 6) % 7)) / 7))}`; };
+let scoreTimer = null;
+function pushScore() {
+  if (!settings().board || !token) return;
+  clearTimeout(scoreTimer);
+  scoreTimer = setTimeout(() => { const w = weekStats(), qs = quizzes().filter((q) => (q.date || '') >= w.days[0]); const avg = qs.length ? Math.round(qs.reduce((a, q) => a + q.pct, 0) / qs.length) : null;
+    classPut('scores', { id: norm(username).toLowerCase() || uid(), week: isoWeek(), questions: w.q, quizzes: w.quiz + w.exam, lessons: w.lesson, avg, streak: streak() }); }, 4000);
+}
+function boardSection() {
+  const st = settings(), wk = isoWeek();
+  const rows = Object.values(CL.scores || {}).filter((r) => r.week === wk).sort((a, b) => b.questions - a.questions || (b.avg || 0) - (a.avg || 0));
+  return `<div class="sec"><header><h2>🏆 Class leaderboard</h2><small>this week</small></header>
+  ${st.board ? (rows.length ? `<div class="card">${rows.map((r, i) => `<div class="hist"><b style="width:28px">${['🥇', '🥈', '🥉'][i] || i + 1}</b><div><b>@${esc(r.by)}${r.by === username ? ' (you)' : ''}</b><div class="small muted">${plural(r.questions || 0, 'question')} · ${plural(r.quizzes || 0, 'quiz')}${r.avg !== null && r.avg !== undefined ? ` · avg ${r.avg}%` : ''} · 🔥 ${r.streak || 0}</div></div></div>`).join('')}</div>` : '<p class="muted small">No scores yet this week. Answer some questions!</p>')
+    + '<button class="link" data-board="off">Leave the leaderboard</button>'
+    : '<div class="card"><p class="small" style="margin:0 0 10px">Compete with classmates on questions answered and quiz scores this week. Only your username and these numbers are shared.</p><button class="btn sm" data-board="on">Join the leaderboard</button></div>'}</div>`;
+}
+
+/* ---------- 5. past questions bank ---------- */
+function pastSection(c) {
+  const past = cardsOf(c.id).filter((x) => x.past), topics = Object.entries(c.pastTopics || {}).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  return `<div class="sec"><header><h2>📜 Past questions</h2><button class="btn sm" data-addpast="${c.id}">+ Past paper</button></header>
+  ${past.length ? `<div class="card"><div class="small"><b>${plural(past.length, 'past question')}</b> from ${plural(new Set(past.map((x) => x.year || '?')).size, 'paper')}</div>
+  ${topics.length ? `<div class="small muted" style="margin:8px 0 4px">Most repeated topics:</div><div class="chips">${topics.map(([t, n]) => `<span class="pill ${n >= 3 ? 'red' : n === 2 ? 'amber' : ''}">${esc(t)} ×${n}</span>`).join('')}</div>` : ''}
+  <div class="chips" style="margin-top:10px"><button class="btn sm" data-pastgo="${c.id}">Practise past questions</button>${sample && topics.length ? `<button class="btn sm ghost" data-pastteach="${c.id}">🎓 Teach the top topics</button>` : ''}</div></div>`
+    : '<p class="muted small">Add past exam or test papers (PDF, Word or photo). StudyMate pulls out every question, makes them practice questions, and shows which topics come out most.</p>'}</div>`;
+}
+function formPast(cid) {
+  const c = course(cid); if (!sample) return toast('The AI is not available right now');
+  const files = FILES.filter((f) => norm(f.course) === norm(c.code) && (canRead(f) || /^image\//.test(f.type)));
+  openSheet(`${head('Add a past paper · ' + esc(c.code))}<form class="f"><label>Paper from your files<select name="fid"><option value="">— Upload a new one below —</option>${files.map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select></label>
+  <label>…or upload it<input type="file" name="file" accept="application/pdf,.docx,.pptx,text/plain${sampleImages ? ',image/*' : ''}"></label>
+  <label>Year / session<input name="year" placeholder="e.g. 2024/2025 first semester"></label>
+  <button class="btn" id="go">📜 Extract the questions</button><p class="note" id="st">The AI also writes an answer for each question. Check them against your notes.</p></form>`, (b) => {
+    $('form', b).onsubmit = async (e) => {
+      e.preventDefault(); const f = new FormData(e.target), st = $('#st', b), btn = $('#go', b);
+      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Working…';
+      try {
+        let file = f.get('file'); if (file && !file.size) file = null;
+        if (file) { st.textContent = 'Uploading…'; const r = await uploadFile(file, c.code, false, () => {}); if (r?.id && canRead(file)) await indexFile({ id: r.id, name: file.name, course: c.code }, file); loadFiles(); }
+        else if (f.get('fid')) file = await fetchFile(f.get('fid'));
+        else throw new Error('Pick a file or upload one.');
+        await extractPast(c, file, f.get('year').trim() || file.name, (m) => (st.textContent = m));
+        closeSheet();
+      } catch (er) { st.textContent = aiErr(er); btn.disabled = false; btn.textContent = '📜 Try again'; }
+    };
+  });
+}
+async function extractPast(c, file, year, status) {
+  let text = '', images = [];
+  if (/^image\//.test(file.type)) images = [await shrinkImage(file)];
+  else { status('Reading the paper…'); text = await extractText(file, status); if (text.trim().length < 40) { if (!sampleImages || !/pdf/.test(file.type)) throw new Error('No readable text in this paper.'); status('Scanned paper: reading the pages as pictures…'); images = await pdfImages(file, 4); text = ''; } }
+  const parts = text ? (text.match(/[\s\S]{1,11000}(?=\s|$)/g) || []).slice(0, 4) : [''];
+  let qs = [], tcount = {};
+  for (const [i, part] of parts.entries()) {
+    status(`📜 Extracting questions${parts.length > 1 ? ` (part ${i + 1} of ${parts.length})` : ''}…`);
+    const j = await sample.json(`This is a past exam/test paper for ${c.code}${c.title ? ' – ' + c.title : ''} (Agricultural Education, Nigeria)${images.length ? ' (in the photo)' : ''}. Extract EVERY question exactly as asked (merge sub-parts sensibly). For objective questions keep the options and give the correct option; for theory or calculation questions write a short model answer a good student would give (for calculations include working steps). Tag each with a short topic name. Return JSON {"questions":[{"type":"mcq|flash|calc","topic":"","q":"","a":"","options":["for mcq"],"steps":["for calc"]}],"topics":{"topic name": number_of_questions}}${part ? '\n\nPAPER:\n' + part : ''}`, { images: images.length ? images : undefined, modelTier: 'default' });
+    qs = qs.concat(j?.questions || []);
+    for (const [t, n] of Object.entries(j?.topics || {})) tcount[t] = (tcount[t] || 0) + (+n || 1);
+  }
+  if (!qs.length) throw new Error('No questions found in that paper.');
+  let k = 0;
+  for (const q of qs.filter((q) => q && q.q && q.a).slice(0, 80)) {
+    const type = ['flash', 'mcq', 'calc'].includes(q.type) ? q.type : 'flash';
+    let options = type === 'mcq' && Array.isArray(q.options) && q.options.length >= 2 ? q.options.map(String).slice(0, 6) : undefined;
+    if (options && !options.includes(String(q.a))) options.push(String(q.a));
+    await save('cards', { id: uid(), courseId: c.id, topic: String(q.topic || '').slice(0, 80), type: options ? 'mcq' : type === 'mcq' ? 'flash' : type, q: String(q.q), a: String(q.a), options, steps: Array.isArray(q.steps) && q.steps.length ? q.steps.map(String).slice(0, 10) : undefined, past: true, year: String(year).slice(0, 60), box: 1, next: today(), right: 0, wrong: 0 });
+    k++;
+  }
+  const pt = { ...(course(c.id).pastTopics || {}) };
+  for (const [t, n] of Object.entries(tcount)) { const key = Object.keys(pt).find((x) => x.toLowerCase() === t.toLowerCase()) || t; pt[key] = (pt[key] || 0) + 1; }
+  await save('courses', { ...course(c.id), pastTopics: pt });
+  toast(`📜 ${plural(k, 'question')} added from ${year}`);
+}
+
 /* ---------- Claude connector ---------- */
 async function mcpKey() {
   try {
@@ -1757,7 +1975,7 @@ const ACTS = {
   quiz: (d) => formQuiz(d.c), review: (d) => startSession({ mode: 'review', courseId: d.c, count: 30 }),
   flash: (d) => { lib = { c: d.c || '', t: '', q: '' }; pTab = 'cards'; session = null; go('practice'); },
   pushOn: () => pushOn(), pushOff: () => pushOff(), pushTest: () => pushTest(), install: () => installApp(), changePw: () => formChangePw(), newRecovery: () => newRecoveryCode(), adminUsers: () => adminUsers(),
-  mcpKey: () => mcpKey(), mcpOff: () => mcpOff(), addReminder: () => formReminder(),
+  mcpKey: () => mcpKey(), mcpOff: () => mcpOff(), addReminder: () => formReminder(), exam: (d) => formExam(d.c),
   setup: () => setupTimetable(), loadSample: () => loadSample(), removeSample: () => removeSample(), explainTopic: () => formExplainTopic(),
   studyPlan: () => askAI('Look at my deadlines, topics not yet covered and weak spots. What should I study today and for how long? Give me a short plan.', ''),
 };
@@ -1773,6 +1991,26 @@ document.addEventListener('click', async (e) => {
   if (d.act) { const f = ACTS[d.act]; if (!f) return; const wasOpen = $('#sheet').classList.contains('on'); if (wasOpen) closeSheet(); setTimeout(() => f(d), wasOpen ? 260 : 0); return; }
   if (d.sugg) return aiPending ? null : sendChat(d.sugg);
   if (d.teach) return teachAct(d.teach);
+  if (d.autofill) return autofillCourse(d.autofill);
+  if (d.board) { const st = settings(); await save('settings', { ...st, id: 'main', board: d.board === 'on' }); if (d.board === 'on') { toast('You joined the leaderboard'); pushScore(); } else { await classDel('scores', norm(username).toLowerCase()); toast('You left the leaderboard'); } return render(true); }
+  if (d.addpast) return formPast(d.addpast);
+  if (d.pastgo) { const ids = cardsOf(d.pastgo).filter((x) => x.past).map((x) => x.id); return startSession({ mode: 'quiz', ids, count: 30, courseId: d.pastgo }); }
+  if (d.pastteach) { const c = course(d.pastteach), top = Object.entries(c.pastTopics || {}).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([t]) => t); go('ai'); toast('🎓 Preparing a lesson on the most repeated topics…'); return startLesson({ c: c.id, src: 'topic', topic: 'Most repeated exam topics: ' + top.join('; '), style: 'exam', len: 'normal', voice: false }, () => {}).catch((e) => toast(aiErr(e))); }
+  if (d.exopt !== undefined && exam && !exam.done) { const q = D.cards[exam.ids[exam.i]]; exam.ans[exam.i] = q.options[+d.exopt]; return renderExam(); }
+  if (d.exgo !== undefined && exam) { exam.i = +d.exgo; return renderExam(); }
+  if (d.exam) {
+    const a = d.exam;
+    if (a === 'next' && exam) { exam.i = Math.min(exam.ids.length - 1, exam.i + 1); return renderExam(); }
+    if (a === 'prev' && exam) { exam.i = Math.max(0, exam.i - 1); return renderExam(); }
+    if (a === 'flag' && exam) { exam.flag[exam.i] = !exam.flag[exam.i]; return renderExam(); }
+    if (a === 'submit') return submitExam(false);
+    if (a === 'submit2') return submitExam(true);
+    if (a === 'quit') { if (!t.dataset.sure) { t.dataset.sure = '1'; t.textContent = 'Tap again to quit (not saved)'; return; } clearInterval(examTimer); exam = null; return render(true); }
+    if (a === 'close') { exam = null; return render(true); }
+    if (a === 'practise' && exam) { const ids = exam.results.filter((r) => !r.ok).map((r) => r.id); exam = null; if (!ids.length) { toast('No mistakes — well done!'); return render(true); } return startSession({ mode: 'review', ids, count: ids.length }); }
+    if (a === 'teach' && exam) { const weakT = Object.entries(exam.per).map(([tp, x]) => [tp, x.r / x.n]).filter(([, p]) => p < 0.7).sort((x, y) => x[1] - y[1]).slice(0, 5).map(([tp]) => tp); const cid = exam.courseId; exam = null; go('ai'); toast('🎓 Preparing a lesson on your weak topics…'); return startLesson({ c: cid, src: 'topic', topic: 'My weak topics: ' + weakT.join('; '), style: 'exam', len: 'normal', voice: false }, () => {}).catch((e) => toast(aiErr(e))); }
+    if (a === 'review' && exam) { $('#exReview').innerHTML = `<div class="sec list">${exam.results.map((r, k) => { const q = D.cards[r.id]; if (!q) return ''; return `<div class="card"><div class="small muted">Q${k + 1} · ${esc(q.topic || '')}</div><b>${esc(q.q)}</b><div class="small" style="margin-top:6px">${r.ok ? '✅' : '❌'} Your answer: ${esc(r.picked ?? '—')}${r.ok ? '' : `<br>✔ Correct: <b>${esc(q.a)}</b>`}</div></div>`; }).join('')}</div>`; return; }
+  }
   if (d.speak !== undefined) { const m = D.chats[chatKey()]?.messages?.[+d.speak]; if (m) speak(m.content); return; }
   if (d.contlesson) { const l = D.chats[d.contlesson]; if (!l) return; setChat(l.id); aiCourse = l.courseId || ''; aiTab = 'chat'; return render(true); }
   if (d.teachcourse !== undefined) { teachPre = { c: d.teachcourse }; aiTab = 'teach'; return go('ai'); }

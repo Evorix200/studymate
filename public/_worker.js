@@ -16,7 +16,7 @@
 //   TZ_OFFSET_MIN      optional, minutes ahead of UTC for reminders, default 60 (Nigeria)
 
 const LISTS = new Set(['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats', 'reminders', 'filetext']);
-const SHARED_KINDS = new Set(['items', 'packs', 'courseinfo']);
+const SHARED_KINDS = new Set(['items', 'packs', 'courseinfo', 'scores']);
 const SESSION_DAYS = 60;
 const MAX_FILE = 25 * 1024 * 1024;
 const enc = new TextEncoder();
