@@ -185,9 +185,12 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 .rdpg{position:relative;margin:0 auto 10px;max-width:900px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.12)}.rdpg canvas{display:block;margin:auto;max-width:none}
 .rdnum{position:absolute;right:6px;bottom:4px;font-size:11px;color:#888}
 .rdhtml{white-space:normal}.rdhtml p{margin:0 0 .7em}.rdhtml h3{margin:1.1em 0 .5em;font-size:20px}.rdhtml hr{border:0;border-top:1px solid var(--line);margin:1.2em 0}
-.rdtext{max-width:720px;margin:auto;background:var(--card);padding:20px 18px;border-radius:12px;font-size:18px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.rdtext{max-width:720px;margin:auto;background:var(--card);padding:20px 18px;border-radius:12px;font-size:var(--rdfs,18px);line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
 .rdtools [hidden]{display:none!important}.rdtools{display:flex;gap:6px;flex-wrap:wrap;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}.rdtools .btn{flex:1 1 auto}
-#book{z-index:44}.bkprog{height:4px;background:var(--line)}.bkprog i{display:block;height:100%;width:0;background:var(--green);transition:width .3s}
+#book{z-index:44}.rdbtn{min-width:40px;padding:0 10px}
+@media (orientation:landscape) and (max-height:560px){.rdbar{padding:3px 10px}.rdbar .small{display:none}#bkViews{padding:3px 8px}#bkViews button{min-height:30px;padding:4px}.rdtools{padding:4px 10px calc(4px + env(safe-area-inset-bottom))}.rdtools .btn{min-height:34px}
+.rdtext,.bkwrap{max-width:none}.bkwrap{padding:4px 16px 20px}.rdtext{padding:14px 22px}.bkhead{padding:2px 4px 6px}.bkhead h2{font-size:19px}
+.imm .rdbar,.imm #bkViews,.imm .rdtools,.imm .bkprog{display:none!important}}.bkprog{height:4px;background:var(--line)}.bkprog i{display:block;height:100%;width:0;background:var(--green);transition:width .3s}
 #bkViews{margin:0;border-radius:0;padding:6px 8px;background:var(--card);border-bottom:1px solid var(--line)}#bkViews[hidden],#bkNav[hidden]{display:none!important}
 .bkwrap{max-width:760px;margin:0 auto;padding:6px 6px 24px}.bkhead{padding:8px 6px 10px}.bkhead h2{margin:4px 0 6px;font-size:21px;line-height:1.3}.bknum{display:inline-block;background:var(--blue);color:#fff;border-radius:8px;padding:1px 8px;font-size:15px;vertical-align:2px;margin-right:4px}
 .bkpage{margin-bottom:12px;position:relative}.bkpage h3{color:var(--blue);font-size:19px}.bkli{padding-left:14px}.bkpn{text-align:center;color:var(--mute);font-size:13px;margin-top:10px}
@@ -228,10 +231,10 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 <div class="lvmid"><div class="lvav">🎓</div><div id="lvStatus" class="lvst"></div><div id="lvCap" class="lvcap"></div><div id="lvYou" class="lvyou"></div></div>
 <form class="lvtype" id="lvType"><input id="lvTxt" placeholder="…or type your answer here" autocomplete="off"><button class="btn sm">Send</button></form>
 <div class="lvbtns"><button class="btn line" id="lvPause">⏸ Pause</button><button class="btn" id="lvMic">🎤 Talk</button><button class="btn line" id="lvNext">⏭ Next part</button></div></div>
-<div class="reader" id="reader" hidden><div class="rdbar"><button class="x" id="rdClose" aria-label="Close reader">←</button><b id="rdName"></b><span id="rdPage" class="small muted"></span></div>
+<div class="reader" id="reader" hidden><div class="rdbar"><button class="x" id="rdClose" aria-label="Close reader">←</button><b id="rdName"></b><span id="rdPage" class="small muted"></span><button class="btn sm line rdbtn" data-rdfont aria-label="Text size">Aa</button><button class="btn sm line rdbtn" data-rotate aria-label="Rotate">⟳</button></div>
 <div class="rdbody" id="rdBody"></div>
 <div class="rdtools" id="rdTools"><span id="rdZoom" class="chips"><button class="btn sm line" id="rdOut" aria-label="Zoom out">−</button><button class="btn sm line" id="rdIn" aria-label="Zoom in">+</button></span><button class="btn sm line" id="rdMode">Aa Text view</button><button class="btn sm" id="rdTeach">🎓 Teach me this</button><button class="btn sm ghost" id="rdAsk">🤖 Ask AI about this page</button><button class="btn sm ghost" id="rdQ">✨ Questions</button><a class="btn sm line" id="rdDl">⬇</a></div></div>
-<div class="reader" id="book" hidden><div class="rdbar"><button class="x" id="bkClose" aria-label="Close book">←</button><div style="flex:1;min-width:0"><b id="bkTitle" style="display:block"></b><span id="bkWhere" class="small muted"></span></div><button class="btn sm line" data-bktoc>☰ Contents</button></div>
+<div class="reader" id="book" hidden><div class="rdbar"><button class="x" id="bkClose" aria-label="Close book">←</button><div style="flex:1;min-width:0"><b id="bkTitle" style="display:block"></b><span id="bkWhere" class="small muted"></span></div><button class="btn sm line rdbtn" data-rdfont aria-label="Text size">Aa</button><button class="btn sm line rdbtn" data-rotate aria-label="Rotate sideways">⟳</button><button class="btn sm line" data-bktoc>☰</button></div>
 <div class="bkprog"><i id="bkBar"></i></div>
 <div class="seg" id="bkViews"><button data-bkview="notes">📄 Notes</button><button data-bkview="sum">📝 Summary</button><button data-bkview="both">↔ Both</button></div>
 <div class="rdbody" id="bkBody"></div>
@@ -1783,7 +1786,7 @@ async function renderReader(goto) {
   RD.cur = goto || 1; $('#rdPage').textContent = `${RD.cur} / ${RD.pages}`;
 }
 addEventListener('popstate', () => { if (RD || !$('#reader').hidden) closeReader(true); else if (BK || !$('#book').hidden) closeBook(true); });
-function closeReader(fromBack) { if (!fromBack && history.state?.reader) { history.back(); return; } $('#reader').hidden = true; document.body.style.overflow = ''; RD?.io?.disconnect(); RD?.vis?.disconnect(); const u = RD?.url; if (u) setTimeout(() => URL.revokeObjectURL(u), 2000); RD = null; }
+function closeReader(fromBack) { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); if (!fromBack && history.state?.reader) { history.back(); return; } $('#reader').hidden = true; document.body.style.overflow = ''; RD?.io?.disconnect(); RD?.vis?.disconnect(); const u = RD?.url; if (u) setTimeout(() => URL.revokeObjectURL(u), 2000); RD = null; }
 let pendingAtt = null;
 async function askAboutPage() {
   if (!RD) return;
@@ -1934,6 +1937,7 @@ async function openBook(cid, at, topicTitle) {
   else if (!topicTitle && at === undefined && (prog.key || prog.tkey)) toast(`Welcome back: ${bkWord().toLowerCase()} ${BK.i + 1} of ${bkList().length}`);
 }
 function closeBook(fromBack) {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (!fromBack && history.state?.book) { history.back(); return; }
   if (BK) bkSave(true);
   $('#book').hidden = true; document.body.style.overflow = ''; BK = null; render();
@@ -2061,6 +2065,44 @@ function pickBook() {
   if (cs.length === 1) return openBook(cs[0].id);
   openSheet(`${head('📚 Study book')}<p class="small muted">Pick a course. All its files open as one numbered book.</p><div class="list">${cs.map((c) => { const pr = bkProg(c.code); return `<button class="card row" data-book="${c.id}" style="text-align:left"><b style="color:${cColor(c)};flex:1">${esc(c.code)}${c.title ? ' <small class="muted">' + esc(c.title) + '</small>' : ''}</b><small class="muted">${pr ? (pr.mode !== 'pages' ? `topic ${(pr.ti || 0) + 1}/${pr.nt || '?'}` : `page ${(pr.p || 0) + 1}/${pr.n || '?'}`) : 'start'}</small></button>`; }).join('')}</div>`);
 }
+
+/* ---------- reading: rotate, text size, full screen sideways ---------- */
+const RDFS = [16, 18, 21, 24, 28];
+function setFont(step) {
+  let i = RDFS.indexOf(+(localStorage.getItem('sm_rdfs') || 18)); if (i < 0) i = 1;
+  i = step === undefined ? i : (i + 1) % RDFS.length;
+  try { localStorage.setItem('sm_rdfs', RDFS[i]); } catch (e) {}
+  document.documentElement.style.setProperty('--rdfs', RDFS[i] + 'px');
+  if (step !== undefined) toast(`Text size ${i + 1} of ${RDFS.length}`);
+}
+setFont();
+const isLand = () => (screen.orientation?.type || '').startsWith('landscape') || innerWidth > innerHeight;
+async function rotateView() {
+  const so = screen.orientation;
+  try {
+    if (!isLand()) {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      if (!so?.lock) throw new Error('no lock');
+      await so.lock('landscape');
+      toast('Sideways. Scroll down to hide the bars; tap ⟳ to turn back.');
+    } else {
+      if (so?.lock && document.fullscreenElement) { try { await so.lock('portrait'); } catch (e) {} }
+      if (document.fullscreenElement) await document.exitFullscreen();
+      so?.unlock?.();
+    }
+  } catch (e) {
+    toast(isLand() ? 'Turn your phone back upright.' : 'Turn your phone sideways to read wider. If the screen doesn’t turn, switch on Auto-rotate in your phone’s quick settings.');
+  }
+}
+function immersive(box, body) {
+  let last = 0;
+  body.addEventListener('scroll', () => { const y = body.scrollTop, d = y - last; if (Math.abs(d) < 12) return; box.classList.toggle('imm', d > 0 && y > 60); last = y; }, { passive: true });
+  body.addEventListener('click', (e) => { if (!e.target.closest('button,a,input,textarea,select') && isLand()) box.classList.toggle('imm'); });
+}
+immersive($('#book'), $('#bkBody')); immersive($('#reader'), $('#rdBody'));
+let rsT = null;
+addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => { if (!isLand()) { $('#book').classList.remove('imm'); $('#reader').classList.remove('imm'); } if (RD?.pdf && RD.mode === 'page' && !$('#reader').hidden) renderReader(RD.cur || 1); }, 350); });
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) { $('#book').classList.remove('imm'); $('#reader').classList.remove('imm'); } });
 
 /* ---------- 1. fill course title & topics from files ---------- */
 async function autofillCourse(cid) {
@@ -2339,6 +2381,8 @@ document.addEventListener('click', async (e) => {
   if ('voicetest' in d) { unlockSpeech(); return speak(`Hello${settings().name ? ' ' + settings().name : ''}! This is your StudyMate teacher. Let's learn something today.`); }
   if (d.teach) return teachAct(d.teach);
   if (d.booktopic) return openBook(d.booktopic, undefined, d.bt);
+  if ('rotate' in d) return rotateView();
+  if ('rdfont' in d) return setFont(1);
   if (d.book) return openBook(d.book);
   if (Object.keys(d).some((k) => k.startsWith('bk'))) return bkClick(d);
   if (d.offline) return saveCourseOffline(d.offline);
