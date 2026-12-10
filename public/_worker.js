@@ -146,6 +146,28 @@ async function claudeAI(env, messages, images, wantJson) {
   if (!r.ok) throw new Error('Claude API: ' + (j?.error?.message || r.status));
   return (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
 }
+let geminiModel = null;
+async function geminiAI(env, messages, images, wantJson) {
+  const parts = (m, i) => {
+    const p = [{ text: m.content }];
+    if (i === messages.length - 1 && images?.length) for (const d of images) { const mm = String(d).match(/^data:(image\/(?:jpeg|png|webp|gif));base64,(.+)$/); if (mm) p.unshift({ inline_data: { mime_type: mm[1], data: mm[2] } }); }
+    return p;
+  };
+  const body = JSON.stringify({ contents: messages.map((m, i) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: parts(m, i) })), generationConfig: { maxOutputTokens: wantJson ? 6000 : 2000, ...(wantJson ? { responseMimeType: 'application/json' } : {}) } });
+  const models = [...new Set([geminiModel, ...String(env.GEMINI_MODEL || '').split(',').map((s) => s.trim()), 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-latest'].filter(Boolean))];
+  let last = '';
+  for (const model of models) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'content-type': 'application/json' }, body });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404 || (r.status === 400 && /not found|not supported|unknown name/i.test(j?.error?.message || ''))) { last = model + ': not available'; continue; }
+    if (r.status === 429) { const e = new Error('Gemini quota: ' + (j?.error?.message || '429')); e.quota = true; throw e; }
+    if (!r.ok) throw new Error('Gemini: ' + (j?.error?.message || r.status));
+    const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+    if (!text) throw new Error('Gemini sent an empty reply' + (j.candidates?.[0]?.finishReason ? ' (' + j.candidates[0].finishReason + ')' : ''));
+    geminiModel = model; return text;
+  }
+  throw new Error('Gemini: no model available (' + last + '). Set GEMINI_MODEL to a model id from Google AI Studio.');
+}
 function cleanMessages(list) {
   if (!Array.isArray(list)) throw err('Bad request');
   const msgs = list.slice(-14).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, 40000) })).filter((m) => m.content);
@@ -164,10 +186,14 @@ async function handleAI(request, env, user) {
   const row = await env.DB.prepare('SELECT n FROM ai_usage WHERE user_id = ? AND day = ?').bind(user.id, day).first();
   if ((row?.n || 0) >= limit) return fail(`You've used today's ${limit} AI requests. They reset at 1:00 AM.`, 429, 'rate_limited');
   await env.DB.prepare('INSERT INTO ai_usage (user_id, day, n) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET n = n + 1').bind(user.id, day).run();
-  const hasClaude = !!env.ANTHROPIC_API_KEY;
+  const hasClaude = !!env.ANTHROPIC_API_KEY, hasGemini = !!env.GEMINI_API_KEY;
   try { const r = await cloudflareAI(env, messages, body.json, images); return json({ text: r.text, provider: 'free' }); }
   catch (e1) {
     console.log('Workers AI failed:', e1.message);
+    if (hasGemini) {
+      try { return json({ text: await geminiAI(env, messages, images, body.json), provider: 'gemini' }); }
+      catch (eg) { console.log('Gemini failed:', eg.message); if (!hasClaude && !e1.setup) return fail(eg.quota ? 'Both free AIs are used up for now. Cloudflare resets at 1:00 AM, Gemini at about 9:00 AM.' : 'AI error: ' + String(eg.message).slice(0, 200), 503, eg.quota ? 'rate_limited' : 'ai_error'); }
+    }
     if (hasClaude) {
       try { return json({ text: await claudeAI(env, messages, images, body.json), provider: 'claude' }); }
       catch (e2) { console.log('Claude failed:', e2.message); }
@@ -402,7 +428,7 @@ async function mcpCall(env, user, name, a) {
     const L = await userDocs(db, uid, ['logs', 'mats', 'filetext']);
     return { course: c.code, title: c.title || '', class_log: L.logs.filter((l) => l.courseId === c.id).sort((x, y) => y.date.localeCompare(x.date)).map((l) => ({ date: l.date, topic: l.topic, notes: l.notes })),
       summaries: L.mats.filter((m) => m.courseId === c.id).map((m) => ({ title: m.title, summary: m.summary, formulas: m.formulas })),
-      files: L.filetext.filter((f) => nrm(f.course) === nrm(c.code)).map((f, i, arr) => ({ name: f.name, scanned: !!f.scanned, text: f.scanned ? '' : String(f.text || '').slice(0, Math.floor(80000 / arr.length)) })) };
+      files: L.filetext.filter((f) => nrm(f.course) === nrm(c.code)).map((f, i, arr) => ({ name: f.name, scanned: !!f.scanned, text: f.scanned ? '' : String(f.text || '').slice(0, Math.floor(240000 / arr.length)) })) };
   }
   if (name === 'get_weak_spots') {
     const L = await userDocs(db, uid, ['cards', 'courses']);
@@ -422,8 +448,9 @@ async function mcpCall(env, user, name, a) {
     return { saved: n, course: c.code };
   }
   if (name === 'add_summary') {
-    const c = await courseByCode(db, uid, a.course);
-    await putDoc(db, uid, 'mats', { courseId: c.id, title: String(a.title).slice(0, 80), summary: String(a.summary).slice(0, 4000), formulas: (a.formulas || []).filter((f) => f?.formula).slice(0, 30).map((f) => ({ name: String(f.name || ''), formula: String(f.formula), meaning: String(f.meaning || '') })) });
+    const c = await courseByCode(db, uid, a.course), title = String(a.title).slice(0, 80);
+    const same = (await userDocs(db, uid, ['mats'])).mats.find((m) => m.courseId === c.id && String(m.title).trim().toLowerCase() === title.trim().toLowerCase());
+    await putDoc(db, uid, 'mats', { ...(same ? { id: same.id } : {}), courseId: c.id, title, summary: String(a.summary).slice(0, 12000), formulas: (a.formulas || []).filter((f) => f?.formula).slice(0, 30).map((f) => ({ name: String(f.name || ''), formula: String(f.formula), meaning: String(f.meaning || '') })) });
     return { saved: true, course: c.code };
   }
   if (name === 'get_study_book') {
@@ -581,7 +608,7 @@ async function api(request, env, path, ctx) {
     const u = await db.prepare('SELECT n FROM ai_usage WHERE user_id = ? AND day = ?').bind(user.id, today()).first();
     const rec = await db.prepare('SELECT recovery, mcp_key FROM users WHERE id = ?').bind(user.id).first();
     const free = typeof env.AI?.run === 'function';
-    return json({ username: user.username, owner: isOwner(env, user), hasRecovery: !!rec?.recovery, hasMcp: !!rec?.mcp_key, files: !!env.FILES, ai: { claude: !!env.ANTHROPIC_API_KEY, free, vision: free || !!env.ANTHROPIC_API_KEY, used: u?.n || 0, limit: +(env.AI_DAILY_LIMIT || 80) } });
+    return json({ username: user.username, owner: isOwner(env, user), hasRecovery: !!rec?.recovery, hasMcp: !!rec?.mcp_key, files: !!env.FILES, ai: { claude: !!env.ANTHROPIC_API_KEY, gemini: !!env.GEMINI_API_KEY, free: free || !!env.GEMINI_API_KEY, vision: free || !!env.ANTHROPIC_API_KEY || !!env.GEMINI_API_KEY, used: u?.n || 0, limit: +(env.AI_DAILY_LIMIT || 80) } });
   }
   if (path === 'password' && method === 'POST') {
     const { old, password } = await readBody(request, 10000);
