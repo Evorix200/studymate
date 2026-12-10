@@ -298,9 +298,9 @@ async function courseByCode(db, uid, code) {
 const S = (props, req) => ({ type: 'object', properties: props, required: req || [] });
 const Q_SCHEMA = { type: 'array', items: S({ type: { type: 'string', enum: ['flash', 'mcq', 'calc'] }, topic: { type: 'string' }, q: { type: 'string' }, a: { type: 'string', description: 'Correct answer. For mcq it must exactly equal one of the options.' }, options: { type: 'array', items: { type: 'string' } }, steps: { type: 'array', items: { type: 'string' }, description: 'Worked steps for calc questions' } }, ['q', 'a']) };
 /* study book page splitting: keep in step with index.html */
+function bookHash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
 function bookSplit(text, pdf) {
-  const T = String(text || '').replace(/\r/g, '');
-  const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+  const T = String(text || '').replace(/\r/g, ''), hash = bookHash;
   const out = [];
   if (pdf || T.includes('\f')) {
     (T.includes('\f') ? T.split('\f') : T.split('\n')).forEach((t, i) => { t = t.trim(); if (t) out.push({ head: '', text: t, src: i + 1 }); });
@@ -335,7 +335,33 @@ function bookPages(docs) {
       pages.push({ ...p, part: pi + 1, file: d.id, fname: d.name, num: `${pi + 1}.${Math.max(sec, 1)}`, key: bookKey(d.id, p.h) });
     });
   });
-  return { docs, pages };
+  return { docs, pages, topics: bookTopics(pages) };
+}
+function bookTopics(pages) {
+  const raw = []; let cur = null, part = 0;
+  pages.forEach((p, pi) => {
+    if (p.part !== part) { part = p.part; cur = null; }
+    if (p.src) { raw.push({ title: 'Page ' + p.src, lines: [p.text], part, file: p.file, fname: p.fname, pages: [pi], src: p.src }); cur = null; return; }
+    for (const l of p.text.split('\n')) {
+      if (l.startsWith('## ')) { cur = { title: l.slice(3), lines: [l], part, file: p.file, fname: p.fname, pages: [pi] }; raw.push(cur); continue; }
+      if (!cur) { cur = { title: 'Introduction', lines: [], part, file: p.file, fname: p.fname, pages: [pi] }; raw.push(cur); }
+      cur.lines.push(l); if (!cur.pages.includes(pi)) cur.pages.push(pi);
+    }
+  });
+  const out = []; let carry = null;
+  for (const t of raw) {
+    if (carry && carry.part === t.part) { t.lines = [...carry.lines, ...t.lines]; t.pages = [...new Set([...carry.pages, ...t.pages])].sort((a, b) => a - b); if (/^[^a-z]*$/.test(t.title) === false && /^[^a-z]*$/.test(carry.title)) t.unit = carry.title; }
+    carry = null;
+    const body = t.lines.filter((l) => !l.startsWith('## ')).join(' ').length, prev = out[out.length - 1];
+    if (!t.src && body < 200) {
+      if (prev && prev.part === t.part && !/^[^a-z]*$/.test(t.title)) { prev.lines.push(...t.lines); prev.pages = [...new Set([...prev.pages, ...t.pages])].sort((a, b) => a - b); continue; }
+      carry = t; continue;
+    }
+    out.push(t);
+  }
+  if (carry) out.push(carry);
+  const n = {};
+  return out.map((t) => { n[t.part] = (n[t.part] || 0) + 1; const text = t.lines.join('\n'); return { head: t.title, text, part: t.part, file: t.file, fname: t.fname, pages: t.pages, src: t.src, unit: t.unit, num: `${t.part}.${n[t.part]}`, key: bookKey(t.file, 'T' + bookHash(text)) }; });
 }
 async function studyBook(db, uid, code) {
   const L = await userDocs(db, uid, ['filetext']);
@@ -350,8 +376,8 @@ const MCP_TOOLS = [
   { name: 'get_weak_spots', description: 'Get the questions the student has missed most, optionally for one course.', inputSchema: S({ course: { type: 'string' } }) },
   { name: 'add_questions', description: 'Save practice questions (flashcards, multiple choice, calculations) to a course. They appear in Practice and come back in Review until learned.', inputSchema: S({ course: { type: 'string' }, questions: Q_SCHEMA }, ['course', 'questions']) },
   { name: 'add_summary', description: "Save a summary (and optional formulas) to a course's Summaries & formulas section.", inputSchema: S({ course: { type: 'string' }, title: { type: 'string' }, summary: { type: 'string' }, formulas: { type: 'array', items: S({ name: { type: 'string' }, formula: { type: 'string' }, meaning: { type: 'string' } }, ['formula']) } }, ['course', 'title', 'summary']) },
-  { name: 'get_study_book', description: "Get a course's Study Book: all its uploaded files joined into numbered pages (page, part, section number, title, full text, whether a summary exists). Long books come in batches: pass from_page to get the next batch.", inputSchema: S({ course: { type: 'string' }, from_page: { type: 'integer', description: 'First page to return (default 1)' } }, ['course']) },
-  { name: 'add_page_notes', description: "Save a study summary and check questions for Study Book pages (by page number from get_study_book). The summary should keep every heading, definition, list item, author/year and example from the page, said briefly; use '## ' headings, '- ' points and **bold** key terms. Questions: 2-4 per page, mcq (4 options) or flash.", inputSchema: S({ course: { type: 'string' }, pages: { type: 'array', items: S({ page: { type: 'integer' }, summary: { type: 'string' }, questions: Q_SCHEMA }, ['page', 'summary']) } }, ['course', 'pages']) },
+  { name: 'get_study_book', description: "Get a course's Study Book: all its uploaded files joined in order and split by topic (each heading with all its content) or by page. Returns numbered items with title, full text and whether a summary exists. Long books come in batches: pass from to get the next batch.", inputSchema: S({ course: { type: 'string' }, by: { type: 'string', enum: ['topic', 'page'], description: 'Default topic' }, from: { type: 'integer', description: 'First topic/page number to return (default 1)' } }, ['course']) },
+  { name: 'add_page_notes', description: "Save a study summary and check questions for Study Book topics or pages (give topic or page number from get_study_book). The summary should keep every heading, definition, list item, author/year and example from the page, said briefly; use '## ' headings, '- ' points and **bold** key terms. Questions: 2-4 per page, mcq (4 options) or flash.", inputSchema: S({ course: { type: 'string' }, pages: { type: 'array', items: S({ topic: { type: 'integer' }, page: { type: 'integer' }, summary: { type: 'string' }, questions: Q_SCHEMA }, ['summary']) } }, ['course', 'pages']) },
   { name: 'add_class_note', description: "Add a note to a course's class log.", inputSchema: S({ course: { type: 'string' }, topic: { type: 'string' }, notes: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD, default today' } }, ['course', 'topic']) },
   { name: 'add_topics', description: "Add topics to a course's topic checklist (skips ones already there).", inputSchema: S({ course: { type: 'string' }, topics: { type: 'array', items: { type: 'string' } } }, ['course', 'topics']) },
   { name: 'add_reminder', description: "Add a reminder (alarm) that notifies the student's phone. repeat: once (needs date), daily, weekdays, or weekly (needs days: 0=Sun … 6=Sat).", inputSchema: S({ title: { type: 'string' }, time: { type: 'string', description: 'HH:MM 24h, Nigeria time' }, repeat: { type: 'string', enum: ['once', 'daily', 'weekdays', 'weekly'] }, date: { type: 'string', description: 'YYYY-MM-DD, for once' }, days: { type: 'array', items: { type: 'integer' } }, note: { type: 'string' }, course: { type: 'string' }, ring_minutes: { type: 'integer', description: 'Keep ringing every minute for this many minutes until the student taps Done (0 = sound once). Default 10.' } }, ['title', 'time', 'repeat']) },
@@ -405,15 +431,15 @@ async function mcpCall(env, user, name, a) {
     const { results: mine } = await db.prepare("SELECT id FROM docs WHERE user_id = ? AND list = 'booknotes' AND deleted = 0").bind(uid).all();
     const { results: sh } = await db.prepare("SELECT id FROM shared WHERE kind = 'booksum' AND deleted = 0").all();
     const has = new Set([...mine, ...sh].map((r) => r.id));
-    const from = Math.max(1, +a.from_page || 1), out = []; let chars = 0;
-    for (let i = from - 1; i < b.pages.length && (chars < 45000 || !out.length); i++) { const p = b.pages[i]; out.push({ page: i + 1, part: p.part, section: p.num, file: p.fname, title: p.head || (p.src ? 'Original page ' + p.src : ''), has_summary: has.has(p.key), text: p.text }); chars += p.text.length; }
-    const last = out.length ? out[out.length - 1].page : from - 1;
-    return { course: c.code, total_pages: b.pages.length, parts: b.docs.map((d, i) => `Part ${i + 1}: ${d.name}`), pages: out, next_from_page: last < b.pages.length ? last + 1 : null };
+    const byTopic = a.by !== 'page', L = byTopic ? b.topics : b.pages, from = Math.max(1, +a.from || +a.from_page || 1), out = []; let chars = 0;
+    for (let i = from - 1; i < L.length && (chars < 45000 || !out.length); i++) { const p = L[i]; out.push({ [byTopic ? 'topic' : 'page']: i + 1, part: p.part, number: p.num, file: p.fname, title: p.head || (p.src ? 'Original page ' + p.src : ''), has_summary: has.has(p.key), text: p.text }); chars += p.text.length; }
+    const last = from - 1 + out.length;
+    return { course: c.code, by: byTopic ? 'topic' : 'page', total_topics: b.topics.length, total_pages: b.pages.length, parts: b.docs.map((d, i) => `Part ${i + 1}: ${d.name}`), items: out, next_from: last < L.length ? last + 1 : null };
   }
   if (name === 'add_page_notes') {
     const c = await courseByCode(db, uid, a.course), b = await studyBook(db, uid, c.code); let n = 0;
     for (const it of (a.pages || []).slice(0, 40)) {
-      const p = b.pages[(+it.page || 0) - 1]; if (!p || !it.summary) continue;
+      const p = it.topic ? b.topics[(+it.topic || 0) - 1] : b.pages[(+it.page || 0) - 1]; if (!p || !it.summary) continue;
       const qs = (it.questions || []).filter((q) => q?.q && q?.a).slice(0, 6).map((q) => { let o = Array.isArray(q.options) ? q.options.map(String).slice(0, 6) : []; if (o.length && !o.includes(String(q.a))) o.push(String(q.a)); return o.length >= 2 ? { type: 'mcq', q: String(q.q), a: String(q.a), options: o } : { type: 'flash', q: String(q.q), a: String(q.a) }; });
       const rec = { id: p.key, course: c.code, file: p.file, title: (p.head || p.fname).replace(/ \(continued\)$/, ''), sum: String(it.summary).slice(0, 12000), qs, by: 'claude' };
       await putDoc(db, uid, 'booknotes', rec);

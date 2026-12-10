@@ -580,7 +580,7 @@ function renderCourse(id) {
   <div class="sec"><header><h2>Class log</h2><button class="btn sm" data-act="addLog" data-c="${id}">+ Class note</button></header>
   ${logs.length ? `<div class="list">${logs.map((l) => `<div class="log" style="--c:${cColor(c)}"><small>${esc(fmtDate(l.date))}</small><div class="row sb"><b>${esc(l.topic)}</b><span><button class="x" data-q-log="${l.id}" aria-label="Make questions from this note" title="Make questions">✨</button><button class="x" data-del-log="${l.id}" aria-label="Delete note">×</button></span></div>${l.notes ? `<p>${esc(l.notes)}</p>` : ''}</div>`).join('')}</div>` : '<p class="muted small">After each class, add what was taught and a few notes. Tap ✨ on a note later to turn it into questions.</p>'}</div>
   <div class="sec"><header><h2>Topics</h2><span class="chips"><button class="link" data-act="topics" data-c="${id}">+ Add</button>${sample ? `<button class="link" data-act="outline" data-c="${id}">From outline</button>` : ''}</span></header>
-  ${topicsOf(c).length ? `<div class="card">${topicsOf(c).map((t) => `<div class="topic ${t.done ? 'done' : ''}"><button class="check ${t.done ? 'on' : ''}" data-topic="${t.id}" aria-label="Done">${t.done ? '✓' : ''}</button><span>${esc(t.title)}</span><button class="x" data-del-topic="${t.id}" aria-label="Delete topic">×</button></div>`).join('')}</div>`
+  ${topicsOf(c).length ? `<div class="card">${topicsOf(c).map((t) => `<div class="topic ${t.done ? 'done' : ''}"><button class="check ${t.done ? 'on' : ''}" data-topic="${t.id}" aria-label="Done">${t.done ? '✓' : ''}</button><span style="flex:1">${esc(t.title)}</span>${bookReadable(c) && !t.sample ? `<button class="btn sm line" data-booktopic="${id}" data-bt="${esc(t.title)}" title="Read this topic">📖 Read</button>` : ''}<button class="x" data-del-topic="${t.id}" aria-label="Delete topic">×</button></div>`).join('')}</div>`
     : `<p class="muted small">Add the topics from your course outline. They become your checklist and your exam reading plan.</p>`}</div>
   ${filesSection(c)}
   ${pastSection(c)}
@@ -1800,9 +1800,9 @@ async function askAboutPage() {
 }
 
 /* shared with the server (keep in step with _worker.js) */
+function bookHash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
 function bookSplit(text, pdf) {
-  const T = String(text || '').replace(/\r/g, '');
-  const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+  const T = String(text || '').replace(/\r/g, ''), hash = bookHash;
   const out = [];
   if (pdf || T.includes('\f')) {
     (T.includes('\f') ? T.split('\f') : T.split('\n')).forEach((t, i) => { t = t.trim(); if (t) out.push({ head: '', text: t, src: i + 1 }); });
@@ -1837,7 +1837,33 @@ function bookPages(docs) {
       pages.push({ ...p, part: pi + 1, file: d.id, fname: d.name, num: `${pi + 1}.${Math.max(sec, 1)}`, key: bookKey(d.id, p.h) });
     });
   });
-  return { docs, pages };
+  return { docs, pages, topics: bookTopics(pages) };
+}
+function bookTopics(pages) {
+  const raw = []; let cur = null, part = 0;
+  pages.forEach((p, pi) => {
+    if (p.part !== part) { part = p.part; cur = null; }
+    if (p.src) { raw.push({ title: 'Page ' + p.src, lines: [p.text], part, file: p.file, fname: p.fname, pages: [pi], src: p.src }); cur = null; return; }
+    for (const l of p.text.split('\n')) {
+      if (l.startsWith('## ')) { cur = { title: l.slice(3), lines: [l], part, file: p.file, fname: p.fname, pages: [pi] }; raw.push(cur); continue; }
+      if (!cur) { cur = { title: 'Introduction', lines: [], part, file: p.file, fname: p.fname, pages: [pi] }; raw.push(cur); }
+      cur.lines.push(l); if (!cur.pages.includes(pi)) cur.pages.push(pi);
+    }
+  });
+  const out = []; let carry = null;
+  for (const t of raw) {
+    if (carry && carry.part === t.part) { t.lines = [...carry.lines, ...t.lines]; t.pages = [...new Set([...carry.pages, ...t.pages])].sort((a, b) => a - b); if (/^[^a-z]*$/.test(t.title) === false && /^[^a-z]*$/.test(carry.title)) t.unit = carry.title; }
+    carry = null;
+    const body = t.lines.filter((l) => !l.startsWith('## ')).join(' ').length, prev = out[out.length - 1];
+    if (!t.src && body < 200) {
+      if (prev && prev.part === t.part && !/^[^a-z]*$/.test(t.title)) { prev.lines.push(...t.lines); prev.pages = [...new Set([...prev.pages, ...t.pages])].sort((a, b) => a - b); continue; }
+      carry = t; continue;
+    }
+    out.push(t);
+  }
+  if (carry) out.push(carry);
+  const n = {};
+  return out.map((t) => { n[t.part] = (n[t.part] || 0) + 1; const text = t.lines.join('\n'); return { head: t.title, text, part: t.part, file: t.file, fname: t.fname, pages: t.pages, src: t.src, unit: t.unit, num: `${t.part}.${n[t.part]}`, key: bookKey(t.file, 'T' + bookHash(text)) }; });
 }
 
 /* ---------- study book: all of a course's files as one numbered book ---------- */
@@ -1857,7 +1883,21 @@ function bkMd(s) {
 const bkPageHtml = (t) => String(t).split('\n').map((l) => l.startsWith('## ') ? `<h3>${esc(l.slice(3))}</h3>` : /^([•*–-]|\(?[a-z0-9]{1,4}[.)]\s)/i.test(l) ? `<p class="bkli">${esc(l)}</p>` : /:$/.test(l) && l.length < 90 ? `<p><b>${esc(l)}</b></p>` : `<p>${esc(l)}</p>`).join('');
 const bkPlain = (t) => String(t).replace(/^## /gm, '');
 const bkNote = (key) => D.booknotes[key] || CL.booksum[key] || null;
-const bkTitle = (p) => p.src && !p.head ? `Original page ${p.src}` : (p.head || p.fname).replace(/ \(continued\)$/, '');
+const bkTitle = (p) => p.src && (!p.head || /^Page \d+$/.test(p.head)) ? `Original page ${p.src}` : (p.head || p.fname).replace(/ \(continued\)$/, '');
+const bkList = () => (BK.mode === 'topics' ? BK.topics : BK.pages);
+const bkWord = () => (BK.mode === 'topics' ? 'Topic' : 'Page');
+function bkFindTopic(topics, title) {
+  const W = (x) => String(x).toLowerCase().replace(/^sample:\s*/, '').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !/^(the|and|for|its|sample)$/.test(w));
+  const want = W(title); if (!want.length) return -1;
+  const exact = topics.findIndex((t) => W(t.head).join(' ') === want.join(' ')); if (exact >= 0) return exact;
+  let best = -1, bs = 0;
+  topics.forEach((t, i) => {
+    const tw = new Set(W(t.head)), body = t.text.toLowerCase(), hits = want.filter((w) => tw.has(w)).length;
+    const sc = want.reduce((s, w) => s + (tw.has(w) ? 2 : body.includes(w) ? 0.6 : 0), 0) / (want.length * 2) + 0.4 * (hits / new Set([...want, ...tw]).size);
+    if (sc > bs) { bs = sc; best = i; }
+  });
+  return bs >= 0.45 ? best : -1;
+}
 const bkProg = (code) => (settings().book || {})[norm(code)] || null;
 function bookOf(c) {
   const ids = FILES.length ? new Set(FILES.map((f) => f.id)) : null;
@@ -1866,11 +1906,12 @@ function bookOf(c) {
 const bookReadable = (c) => FILES.some((f) => norm(f.course) === norm(c.code) && canRead(f)) || Object.values(D.filetext).some((d) => norm(d.course) === norm(c.code) && d.text);
 function bkSave(now) {
   if (!BK) return;
-  const pr = { p: BK.i, key: BK.pages[BK.i]?.key, n: BK.pages.length, done: BK.prog.done, t: Date.now() };
+  if (BK.mode === 'topics') BK.ti = BK.i; else BK.pi = BK.i;
+  const pr = { mode: BK.mode, p: BK.pi || 0, ti: BK.ti || 0, key: BK.pages[BK.pi || 0]?.key, tkey: BK.topics[BK.ti || 0]?.key, n: BK.pages.length, nt: BK.topics.length, done: BK.prog.done, t: Date.now() };
   const go = () => { const s = settings(); save('settings', { ...s, id: 'main', book: { ...(s.book || {}), [norm(BK.code)]: pr } }); };
   clearTimeout(bkSaveT); if (now) go(); else bkSaveT = setTimeout(go, 1500);
 }
-async function openBook(cid, at) {
+async function openBook(cid, at, topicTitle) {
   const c = course(cid); if (!c) return;
   closeSheet(); track('read');
   $('#book').hidden = false; document.body.style.overflow = 'hidden'; try { history.pushState({ book: 1 }, ''); } catch (e) {}
@@ -1881,12 +1922,16 @@ async function openBook(cid, at) {
   const b = bookOf(c);
   if (!b.pages.length) { body.innerHTML = `<div class="empty" style="padding-top:22vh"><p>No readable notes in ${esc(c.code)} yet.</p><p class="small muted">Upload your PDFs, Word or PowerPoint notes in the course's Files section and they will appear here as one book.</p><button class="btn" id="bkUp">Go to ${esc(c.code)} files</button></div>`; $('#bkUp').onclick = () => { closeBook(); go('course-' + cid); }; return; }
   const prog = bkProg(c.code) || {};
-  let i = at ?? b.pages.findIndex((p) => p.key === prog.key);
-  if (i < 0) i = Math.min(prog.p || 0, b.pages.length - 1);
-  BK = { cid, code: c.code, ctitle: c.title || '', ...b, i, view: localStorage.getItem('sm_bkview') || 'notes', prog: { done: { ...(prog.done || {}) } }, qa: {}, saved: {}, toc: false };
+  let pi = b.pages.findIndex((p) => p.key === prog.key); if (pi < 0) pi = Math.min(prog.p || 0, b.pages.length - 1);
+  let ti = b.topics.findIndex((t) => t.key === prog.tkey); if (ti < 0) ti = Math.min(prog.ti || 0, b.topics.length - 1);
+  let mode = prog.mode || 'topics', found = -1;
+  if (topicTitle) { found = bkFindTopic(b.topics, topicTitle); if (found >= 0) { mode = 'topics'; ti = found; } }
+  if (at !== undefined) { mode = 'pages'; pi = at; }
+  BK = { cid, code: c.code, ctitle: c.title || '', ...b, mode, pi, ti, i: mode === 'topics' ? ti : pi, view: localStorage.getItem('sm_bkview') || 'notes', prog: { done: { ...(prog.done || {}) } }, qa: {}, saved: {}, toc: (!!topicTitle && found < 0) || (!prog.t && !topicTitle && at === undefined) };
   $('#bkNav').hidden = false; $('#bkViews').hidden = false;
   bkRender();
-  if (at === undefined && prog.key) toast(`Welcome back: page ${i + 1} of ${b.pages.length}`);
+  if (topicTitle && found < 0) toast(`Couldn't find “${topicTitle}” in your notes. Pick it from the list.`);
+  else if (!topicTitle && at === undefined && (prog.key || prog.tkey)) toast(`Welcome back: ${bkWord().toLowerCase()} ${BK.i + 1} of ${bkList().length}`);
 }
 function closeBook(fromBack) {
   if (!fromBack && history.state?.book) { history.back(); return; }
@@ -1894,56 +1939,56 @@ function closeBook(fromBack) {
   $('#book').hidden = true; document.body.style.overflow = ''; BK = null; render();
 }
 function bkGo(i) {
-  if (!BK) return; const n = BK.pages.length;
-  if (i >= n) { toast(`🎉 You've reached the end of the ${BK.code} book.`); return; }
+  if (!BK) return; const n = bkList().length;
+  if (i >= n) { toast(`🎉 You've reached the end of the ${BK.code} book.`); BK.toc = false; return bkRender(); }
   BK.i = Math.max(0, i); BK.toc = false; bkSave(); bkRender();
 }
 function bkRender() {
   if (!BK) return;
-  const n = BK.pages.length, done = BK.pages.filter((p) => BK.prog.done[p.key]).length, body = $('#bkBody');
+  const L = bkList(), n = L.length, done = L.filter((p) => BK.prog.done[p.key]).length, body = $('#bkBody'), W = bkWord();
   $('#bkBar').style.width = Math.round((done / n) * 100) + '%';
   $$('[data-bkview]').forEach((b) => b.classList.toggle('on', !BK.toc && b.dataset.bkview === BK.view));
   $('#bkPrev').disabled = BK.i === 0; $('#bkNext').textContent = BK.i === n - 1 ? 'Finish ✓' : 'Next ›';
   $('#bkNum').textContent = `${BK.i + 1} / ${n}`;
   if (BK.toc) {
-    $('#bkWhere').textContent = `${done} of ${n} pages done`;
-    body.innerHTML = `<div class="bkwrap"><div class="card"><b>Contents</b><p class="small muted" style="margin:4px 0 0">${plural(BK.docs.length, 'file')} joined into ${plural(n, 'page')}, in file-name order. ✓ = done · 📝 = has a summary.</p></div>
-      ${BK.docs.map((d, pi) => `<h3 class="bkpart">Part ${pi + 1} · ${esc(d.name.replace(/\.[a-z0-9]+$/i, ''))}</h3><div class="card list">${BK.pages.map((p, k) => p.part !== pi + 1 ? '' : `<button class="bkrow${k === BK.i ? ' here' : ''}" data-bkgo="${k}"><span class="n">${k + 1}</span><span class="t">${p.num} ${esc(bkTitle(p))}${/ \(continued\)$/.test(p.head) ? ' <small class="muted">(cont.)</small>' : ''}${k === BK.i ? ' <small class="pill">you are here</small>' : ''}</span><span>${bkNote(p.key)?.sum ? '📝' : ''}${BK.prog.done[p.key] ? '<b style="color:var(--green)">✓</b>' : ''}</span></button>`).join('')}</div>`).join('')}</div>`;
+    $('#bkWhere').textContent = `${done} of ${plural(n, W.toLowerCase())} done`;
+    body.innerHTML = `<div class="bkwrap"><div class="seg" style="margin:6px 0 10px"><button class="${BK.mode === 'topics' ? 'on' : ''}" data-bkmode="topics">📚 By topic (${BK.topics.length})</button><button class="${BK.mode === 'pages' ? 'on' : ''}" data-bkmode="pages">📄 By page (${BK.pages.length})</button></div><p class="small muted" style="margin:0 6px">${plural(BK.docs.length, 'file')} joined in file-name order. Tap a ${W.toLowerCase()} to read it. ✓ = done · 📝 = has a summary.</p>
+      ${BK.docs.map((d, pi) => `<h3 class="bkpart">Part ${pi + 1} · ${esc(d.name.replace(/\.[a-z0-9]+$/i, ''))}</h3><div class="card list">${L.map((p, k) => p.part !== pi + 1 ? '' : `<button class="bkrow${k === BK.i ? ' here' : ''}" data-bkgo="${k}"><span class="n">${BK.mode === 'topics' ? p.num : k + 1}</span><span class="t">${BK.mode === 'topics' ? '' : p.num + ' '}${esc(bkTitle(p))}${BK.mode === 'topics' && !p.src ? ` <small class="muted">· p. ${p.pages[0] + 1}${p.pages.length > 1 ? '–' + (p.pages[p.pages.length - 1] + 1) : ''}</small>` : ''}${/ \(continued\)$/.test(p.head) ? ' <small class="muted">(cont.)</small>' : ''}${k === BK.i ? ' <small class="pill">you are here</small>' : ''}</span><span>${bkNote(p.key)?.sum ? '📝' : ''}${BK.prog.done[p.key] ? '<b style="color:var(--green)">✓</b>' : ''}</span></button>`).join('')}</div>`).join('')}</div>`;
     body.scrollTop = 0; $('.bkrow.here', body)?.scrollIntoView({ block: 'center' }); return;
   }
-  const p = BK.pages[BK.i], note = bkNote(p.key), isDone = !!BK.prog.done[p.key], cont = / \(continued\)$/.test(p.head);
-  $('#bkWhere').textContent = `Page ${BK.i + 1} of ${n} · Part ${p.part} · ${done}/${n} done`;
+  const p = L[BK.i], note = bkNote(p.key), isDone = !!BK.prog.done[p.key], cont = / \(continued\)$/.test(p.head), topic = BK.mode === 'topics';
+  $('#bkWhere').textContent = `${W} ${BK.i + 1} of ${n} · Part ${p.part} · ${done}/${n} done`;
   const busy = BK.busy === p.key;
-  const sumBox = () => `<div class="bksum"><div class="row sb"><b>📝 Summary</b>${note?.sum ? `<small class="muted">${note.by === 'claude' ? 'by Claude' : 'by AI'} · check it with the page</small>` : ''}</div>${busy ? '<p><span class="spin"></span> Writing the summary and questions…</p>' : note?.sum ? bkMd(note.sum) : sample ? `<p class="small">No summary for this page yet. It keeps every definition and list point, just shorter.</p><button class="btn sm" data-bkmake>✨ Make summary + questions</button>` : '<p class="small muted">The AI isn’t available right now (the free allowance may be used up). Read the Notes view and try again later.</p>'}</div>`;
+  const sumBox = () => `<div class="bksum"><div class="row sb"><b>📝 ${topic ? 'Topic summary' : 'Summary'}</b>${note?.sum ? `<small class="muted">${note.by === 'claude' ? 'by Claude' : 'by AI'} · check it with the page</small>` : ''}</div>${busy ? '<p><span class="spin"></span> Writing the summary and questions…</p>' : note?.sum ? bkMd(note.sum) : sample ? `<p class="small">No summary for this ${topic ? 'topic' : 'page'} yet. It keeps every definition and list point, just shorter.</p><button class="btn sm" data-bkmake>✨ Make summary + questions</button>` : '<p class="small muted">The AI isn’t available right now (the free allowance may be used up). Read the Notes view and try again later.</p>'}</div>`;
   const qa = BK.qa[p.key] ||= {}, qs = note?.qs || [];
   const answered = qs.filter((q, k) => qa[k] !== undefined && (q.type === 'mcq' ? true : qa[k] !== 'shown')).length;
   const right = qs.filter((q, k) => q.type === 'mcq' ? qa[k] === q.a : qa[k] === 1).length;
   const check = qs.length ? `<div class="card bkcheck"><div class="row sb"><b>🤖 Check yourself</b><small class="muted">${answered}/${qs.length} answered</small></div>${qs.map((q, k) => `<div class="bkq"><p><b>${k + 1}.</b> ${esc(q.q)}</p>${q.type === 'mcq'
       ? `<div class="bkopts">${q.options.map((o, oi) => { const pick = qa[k]; const cls = pick === undefined ? '' : o === q.a ? ' ok' : o === pick ? ' bad' : ''; return `<button class="bkopt${cls}" data-bkopt="${k}|${oi}" ${pick !== undefined ? 'disabled' : ''}>${esc(o)}</button>`; }).join('')}</div>${qa[k] !== undefined ? `<p class="small ${qa[k] === q.a ? 'ok' : 'bad'}">${qa[k] === q.a ? '✓ Correct' : '✗ The answer is: ' + esc(q.a)}</p>` : ''}`
       : qa[k] === undefined ? `<button class="btn sm line" data-bkshow="${k}">Show answer</button>` : `<div class="bkans">${esc(q.a)}</div>${qa[k] === 'shown' ? `<div class="chips"><button class="btn sm green" data-bkself="${k}|1">I got it ✓</button><button class="btn sm line" data-bkself="${k}|0">I missed it ✗</button></div>` : `<p class="small ${qa[k] ? 'ok' : 'bad'}">${qa[k] ? '✓ Got it' : '✗ Read that part again'}</p>`}`}</div>`).join('')}
-    ${answered === qs.length ? `<p><b>${right}/${qs.length} right.</b> ${right === qs.length ? 'Great, this page is done!' : 'Read the page once more, then move on.'}</p>` : ''}
+    ${answered === qs.length ? `<p><b>${right}/${qs.length} right.</b> ${right === qs.length ? (topic ? 'Great, this topic is done!' : 'Great, this page is done!') : 'Read it once more, then move on.'}</p>` : ''}
     <div class="chips"><button class="btn sm ghost" data-bksave ${BK.saved[p.key] ? 'disabled' : ''}>${BK.saved[p.key] ? '✓ Saved to Practice' : '➕ Save to Practice'}</button>${sample ? '<button class="btn sm line" data-bkmake="again">🔄 New questions</button>' : ''}</div></div>`
-    : BK.view === 'notes' && !busy ? (sample ? '<div class="card bkcheck"><b>🤖 Check yourself</b><p class="small muted" style="margin:4px 0 8px">Finished this page? Get 3 quick questions on it (a summary comes with them).</p><button class="btn sm" data-bkmake>🤖 Quiz me on this page</button></div>' : '') : '';
-  body.innerHTML = `<div class="bkwrap"><div class="bkhead"><small>Part ${p.part} · ${esc(p.fname.replace(/\.[a-z0-9]+$/i, ''))}${p.src ? ' · original page ' + p.src : ''}</small><h2><span class="bknum">${p.num}</span> ${esc(bkTitle(p))}${cont ? ' <small class="muted">(continued)</small>' : ''}</h2>${isDone ? '<span class="pill green">✓ Done</span>' : ''}</div>
+    : BK.view === 'notes' && !busy ? (sample ? `<div class="card bkcheck"><b>🤖 Check yourself</b><p class="small muted" style="margin:4px 0 8px">Finished this ${topic ? 'topic' : 'page'}? Get quick questions on it (a summary comes with them).</p><button class="btn sm" data-bkmake>🤖 Quiz me on this ${topic ? 'topic' : 'page'}</button></div>` : '') : '';
+  body.innerHTML = `<div class="bkwrap"><div class="bkhead"><small>Part ${p.part} · ${esc(p.fname.replace(/\.[a-z0-9]+$/i, ''))}${p.unit ? ' · ' + esc(p.unit) : ''}${p.src ? ' · original page ' + p.src : ''}${topic && !p.src ? ` · book page ${p.pages[0] + 1}${p.pages.length > 1 ? '–' + (p.pages[p.pages.length - 1] + 1) : ''}` : ''}</small><h2><span class="bknum">${p.num}</span> ${esc(bkTitle(p))}${cont ? ' <small class="muted">(continued)</small>' : ''}</h2>${isDone ? '<span class="pill green">✓ Done</span>' : ''}</div>
     ${BK.view !== 'notes' ? sumBox() : ''}
-    ${BK.view !== 'sum' ? `<div class="rdtext rdhtml bkpage">${bkPageHtml(p.text)}<div class="bkpn">— ${BK.i + 1} —</div></div>` : ''}
+    ${BK.view !== 'sum' ? `<div class="rdtext rdhtml bkpage">${bkPageHtml(p.text)}<div class="bkpn">— ${topic ? 'end of topic ' + p.num : BK.i + 1} —</div></div>` : ''}
     ${check}
-    <div class="chips bkacts"><button class="btn sm ${isDone ? 'line' : 'green'}" data-bkdone>${isDone ? '↺ Not done' : '✓ Mark page done'}</button><button class="btn sm line" data-bkread>🔊 Read aloud</button>${sample ? '<button class="btn sm ghost" data-bkteach>🎓 Teach me this page</button><button class="btn sm ghost" data-bkask>💬 Ask AI</button>' : ''}${p.src ? '<button class="btn sm line" data-bkorig>📄 See original page</button>' : ''}</div></div>`;
+    <div class="chips bkacts"><button class="btn sm ${isDone ? 'line' : 'green'}" data-bkdone>${isDone ? '↺ Not done' : topic ? '✓ I know this topic' : '✓ Mark page done'}</button><button class="btn sm line" data-bkread>🔊 Read aloud</button>${sample ? `<button class="btn sm ghost" data-bkteach>🎓 Teach me this ${topic ? 'topic' : 'page'}</button><button class="btn sm ghost" data-bkask>💬 Ask AI</button>` : ''}${p.src ? '<button class="btn sm line" data-bkorig>📄 See original page</button>' : ''}${topic && !p.src ? `<button class="btn sm line" data-bkgopage="${p.pages[0]}">📄 Show on page ${p.pages[0] + 1}</button>` : ''}</div></div>`;
   body.scrollTop = 0;
 }
 async function bkMake() {
-  if (!BK) return; const p = BK.pages[BK.i], key = p.key;
+  if (!BK) return; const p = bkList()[BK.i], key = p.key, topic = BK.mode === 'topics';
   if (!sample) return toast('The AI isn’t available right now');
   BK.busy = key; if (BK.view === 'notes') { BK.view = 'both'; } bkRender();
   try {
-    const j = await sample.json(`You are helping a 300-level Agricultural Education student in Nigeria prepare to pass the exam in ${BK.code}${BK.ctitle ? ' – ' + BK.ctitle : ''}. Below is ONE page of their lecture notes.
-1) Write a STUDY SUMMARY they will read side by side with the page. Keep EVERY heading, definition, list (with all its items), named author and year, example and figure that is on the page, but say each one briefly in simple English. Do not drop points and do not add facts that are not on the page. Use "## " for headings, "- " for points and **bold** for key terms. Aim for about a third to half of the page's length.
-2) Write 3 check questions on the most exam-worthy points of THIS page: 2 multiple-choice (4 options, exactly one correct) and 1 short-answer question with a short model answer.
+    const j = await sample.json(`You are helping a 300-level Agricultural Education student in Nigeria prepare to pass the exam in ${BK.code}${BK.ctitle ? ' – ' + BK.ctitle : ''}. Below is ONE ${topic ? 'topic' : 'page'} of their lecture notes.
+1) Write a STUDY SUMMARY they will read side by side with the notes. Keep EVERY heading, definition, list (with all its items), named author and year, example and figure that is in the notes, but say each one briefly in simple English. Do not drop points and do not add facts that are not in the notes. Use "## " for headings, "- " for points and **bold** for key terms. Aim for about a third to half of the original length.
+2) Write ${topic && p.text.length > 2500 ? 5 : 3} check questions on the most exam-worthy points of THESE notes, the kind lecturers set in exams: mostly multiple-choice (4 options, exactly one correct) plus 1 short-answer question (e.g. define, list or explain) with a short model answer.
 Return JSON {"summary":"...","questions":[{"type":"mcq","q":"...","a":"the correct option text","options":["...","...","...","..."]},{"type":"flash","q":"...","a":"..."}]}
 
-PAGE ${BK.i + 1} (${bkTitle(p)}):
+${topic ? 'TOPIC ' + p.num : 'PAGE ' + (BK.i + 1)} (${bkTitle(p)}):
 """
-${bkPlain(p.text).slice(0, 9000)}
+${bkPlain(p.text).slice(0, 12000)}
 """`);
     const old = bkNote(key), sum = String(j?.summary || '').trim() || old?.sum || '';
     if (!sum) throw new Error('The AI did not send a summary. Try again.');
@@ -1967,12 +2012,14 @@ async function bkStore(p, o) {
 }
 async function bkClick(d) {
   if (!BK) return;
-  const p = BK.pages[BK.i], note = bkNote(p.key), qa = (BK.qa[p.key] ||= {});
+  const p = bkList()[BK.i], note = bkNote(p.key), qa = (BK.qa[p.key] ||= {}), what = BK.mode === 'topics' ? 'topic' : 'page';
+  if (d.bkmode) { if (BK.mode === 'topics') BK.ti = BK.i; else BK.pi = BK.i; BK.mode = d.bkmode; BK.i = BK.mode === 'topics' ? BK.ti : BK.pi; bkSave(); return bkRender(); }
+  if (d.bkgopage !== undefined) { BK.ti = BK.i; BK.mode = 'pages'; BK.pi = +d.bkgopage; BK.i = BK.pi; BK.toc = false; bkSave(); return bkRender(); }
   if (d.bkview) { BK.view = d.bkview; BK.toc = false; try { localStorage.setItem('sm_bkview', d.bkview); } catch (e) {} return bkRender(); }
   if ('bktoc' in d) { BK.toc = !BK.toc; return bkRender(); }
   if (d.bkgo !== undefined) return bkGo(+d.bkgo);
   if ('bkprev' in d) return bkGo(BK.i - 1);
-  if ('bknext' in d) { if (BK.i === BK.pages.length - 1) { BK.prog.done[p.key] = 1; bkSave(); } return bkGo(BK.i + 1); }
+  if ('bknext' in d) { if (BK.i === bkList().length - 1) { BK.prog.done[p.key] = 1; bkSave(); } return bkGo(BK.i + 1); }
   if ('bkmake' in d) return bkMake();
   if (d.bkopt) { const [k, oi] = d.bkopt.split('|').map(Number), q = note.qs[k]; qa[k] = q.options[oi]; track('quiz'); bkAfterQ(p, note); return bkRender(); }
   if (d.bkshow) { qa[+d.bkshow] = 'shown'; return bkRender(); }
@@ -1985,14 +2032,14 @@ async function bkClick(d) {
   }
   if ('bkread' in d) { unlockSpeech(); return speak(BK.view === 'sum' && note?.sum ? note.sum : bkPlain(p.text)); }
   if ('bkteach' in d) {
-    const c = course(BK.cid), src = { c: c.id, src: 'text', srcName: `${BK.code} book page ${BK.i + 1}: ${bkTitle(p)}`, srcText: bkPlain(p.text), style: 'simple', len: 'short', voice: false };
+    const c = course(BK.cid), src = { c: c.id, src: 'text', srcName: `${BK.code} ${what} ${p.num}: ${bkTitle(p)}`, srcText: bkPlain(p.text), style: 'simple', len: 'short', voice: false };
     closeBook(true); aiTab = 'chat'; go('ai'); toast('🧠 Planning your lesson…');
     try { await startLesson(src, () => {}); } catch (e) { toast(aiErr(e)); } return;
   }
   if ('bkask' in d) {
-    pendingAtt = { name: `${BK.code} book, page ${BK.i + 1}: ${bkTitle(p)}`, text: bkPlain(p.text).slice(0, 20000) };
-    const cid = BK.cid, n = BK.i + 1, t = bkTitle(p), code = BK.code; closeBook(true);
-    return askAI(`Explain page ${n} of my ${code} study book (“${t}”) simply: the main points, key terms, and what could come out in an exam.`, cid);
+    pendingAtt = { name: `${BK.code} ${what} ${p.num}: ${bkTitle(p)}`, text: bkPlain(p.text).slice(0, 20000) };
+    const cid = BK.cid, t = bkTitle(p), code = BK.code; closeBook(true);
+    return askAI(`Explain this ${what} of my ${code} notes (“${t}”) simply: the main points, key terms, and what could come out in an exam.`, cid);
   }
   if ('bkorig' in d) { const f = p.file, s = p.src; closeBook(true); lastPage(f, s); return openReader(f); }
 }
@@ -2004,14 +2051,15 @@ function bkAfterQ(p, note) {
 function bookCard() {
   const s = settings(), list = Object.entries(s.book || {}).filter(([k]) => courses().some((c) => norm(c.code) === k)).sort((a, b) => (b[1].t || 0) - (a[1].t || 0));
   if (!list.length) return '';
-  const [k, pr] = list[0], c = courses().find((x) => norm(x.code) === k), n = pr.n || 1, dn = Object.keys(pr.done || {}).length;
-  return `<div class="card bkcont"><div style="flex:1;min-width:0"><small class="muted">📚 Continue reading</small><b style="display:block">${esc(c.code)} Study book</b><small class="muted">Page ${(pr.p || 0) + 1} of ${n} · ${Math.min(dn, n)}/${n} pages done</small><div class="prog" style="margin-top:6px"><i style="width:${Math.round((Math.min(dn, n) / n) * 100)}%"></i></div></div><button class="btn sm" data-book="${c.id}">Continue</button></div>`;
+  const [k, pr] = list[0], c = courses().find((x) => norm(x.code) === k), tm = pr.mode !== 'pages', n = (tm ? pr.nt : pr.n) || 1, dn = Math.min(n, bkDoneCount(pr, tm));
+  return `<div class="card bkcont"><div style="flex:1;min-width:0"><small class="muted">📚 Continue reading</small><b style="display:block">${esc(c.code)} Study book</b><small class="muted">${tm ? 'Topic' : 'Page'} ${((tm ? pr.ti : pr.p) || 0) + 1} of ${n} · ${dn}/${n} ${tm ? 'topics' : 'pages'} done</small><div class="prog" style="margin-top:6px"><i style="width:${Math.round((dn / n) * 100)}%"></i></div></div><button class="btn sm" data-book="${c.id}">Continue</button></div>`;
 }
+const bkDoneCount = (pr, tm) => Object.keys(pr.done || {}).filter((k) => /_T[0-9a-z]+$/.test(k) === !!tm).length;
 function pickBook() {
   const cs = courses().filter(bookReadable);
   if (!cs.length) return toast('Upload notes to a course first (Courses → a course → Files → + Upload).');
   if (cs.length === 1) return openBook(cs[0].id);
-  openSheet(`${head('📚 Study book')}<p class="small muted">Pick a course. All its files open as one numbered book.</p><div class="list">${cs.map((c) => { const pr = bkProg(c.code); return `<button class="card row" data-book="${c.id}" style="text-align:left"><b style="color:${cColor(c)};flex:1">${esc(c.code)}${c.title ? ' <small class="muted">' + esc(c.title) + '</small>' : ''}</b><small class="muted">${pr ? `page ${(pr.p || 0) + 1}/${pr.n || '?'}` : 'start'}</small></button>`; }).join('')}</div>`);
+  openSheet(`${head('📚 Study book')}<p class="small muted">Pick a course. All its files open as one numbered book.</p><div class="list">${cs.map((c) => { const pr = bkProg(c.code); return `<button class="card row" data-book="${c.id}" style="text-align:left"><b style="color:${cColor(c)};flex:1">${esc(c.code)}${c.title ? ' <small class="muted">' + esc(c.title) + '</small>' : ''}</b><small class="muted">${pr ? (pr.mode !== 'pages' ? `topic ${(pr.ti || 0) + 1}/${pr.nt || '?'}` : `page ${(pr.p || 0) + 1}/${pr.n || '?'}`) : 'start'}</small></button>`; }).join('')}</div>`);
 }
 
 /* ---------- 1. fill course title & topics from files ---------- */
@@ -2290,6 +2338,7 @@ document.addEventListener('click', async (e) => {
   if (d.voicekind) { try { localStorage.setItem('sm_voice', d.voicekind); } catch (e) {} TTS.natural = d.voicekind === 'natural'; return formSettings(); }
   if ('voicetest' in d) { unlockSpeech(); return speak(`Hello${settings().name ? ' ' + settings().name : ''}! This is your StudyMate teacher. Let's learn something today.`); }
   if (d.teach) return teachAct(d.teach);
+  if (d.booktopic) return openBook(d.booktopic, undefined, d.bt);
   if (d.book) return openBook(d.book);
   if (Object.keys(d).some((k) => k.startsWith('bk'))) return bkClick(d);
   if (d.offline) return saveCourseOffline(d.offline);
