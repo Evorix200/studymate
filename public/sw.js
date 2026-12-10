@@ -1,5 +1,5 @@
 // StudyMate service worker: works offline and shows reminders.
-const CACHE = 'studymate-v5';
+const CACHE = 'studymate-v6';
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/img/logo.webp', '/img/icon-192.png'])).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== 'studymate-files').map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

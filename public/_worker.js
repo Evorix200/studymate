@@ -15,8 +15,8 @@
 //   CRON_KEY           optional secret: lets an outside scheduler call /api/cron?key=...
 //   TZ_OFFSET_MIN      optional, minutes ahead of UTC for reminders, default 60 (Nigeria)
 
-const LISTS = new Set(['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats', 'reminders', 'filetext']);
-const SHARED_KINDS = new Set(['items', 'packs', 'courseinfo', 'scores']);
+const LISTS = new Set(['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats', 'reminders', 'filetext', 'booknotes']);
+const SHARED_KINDS = new Set(['items', 'packs', 'courseinfo', 'scores', 'booksum']);
 const SESSION_DAYS = 60;
 const MAX_FILE = 25 * 1024 * 1024;
 const enc = new TextEncoder();
@@ -297,12 +297,61 @@ async function courseByCode(db, uid, code) {
 }
 const S = (props, req) => ({ type: 'object', properties: props, required: req || [] });
 const Q_SCHEMA = { type: 'array', items: S({ type: { type: 'string', enum: ['flash', 'mcq', 'calc'] }, topic: { type: 'string' }, q: { type: 'string' }, a: { type: 'string', description: 'Correct answer. For mcq it must exactly equal one of the options.' }, options: { type: 'array', items: { type: 'string' } }, steps: { type: 'array', items: { type: 'string' }, description: 'Worked steps for calc questions' } }, ['q', 'a']) };
+/* study book page splitting: keep in step with index.html */
+function bookSplit(text, pdf) {
+  const T = String(text || '').replace(/\r/g, '');
+  const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+  const out = [];
+  if (pdf || T.includes('\f')) {
+    (T.includes('\f') ? T.split('\f') : T.split('\n')).forEach((t, i) => { t = t.trim(); if (t) out.push({ head: '', text: t, src: i + 1 }); });
+  } else {
+    const L = T.split('\n').map((l) => l.trim()).filter(Boolean);
+    const bullet = /^([•*–-]|\(?[a-z0-9]{1,4}[.)]\s)/i;
+    const small = /^(between|from|with|into|under|about|their|other|versus|within|through|towards?)$/i;
+    const isHead = (l, nx) => l.length >= 3 && l.length <= 90 && /^[A-Z]/.test(l) && !/[.,;:]$/.test(l) && !bullet.test(l) && l.split(/\s+/).length <= 12
+      && ((l === l.toUpperCase() && /[A-Z]{3}/.test(l)) || (l.split(/\s+/).every((w) => w.length < 4 || small.test(w) || !/^[a-z]/.test(w)) && (!nx || nx.length > l.length + 8 || bullet.test(nx))));
+    let cur = null, last = '';
+    const push = () => { if (cur) out.push({ head: cur.head, text: cur.lines.join('\n') }); cur = null; };
+    L.forEach((l, i) => {
+      const hd = isHead(l, L[i + 1]);
+      if (cur && cur.len >= 900 && (hd || (cur.len + l.length > 3200 && !cur.lines[cur.lines.length - 1].startsWith('## ')))) push();
+      if (!cur) cur = { head: hd ? l : last ? last + ' (continued)' : '', lines: [], len: 0 };
+      if (hd) { last = l; if (!cur.head) cur.head = l; }
+      cur.lines.push((hd ? '## ' : '') + l); cur.len += l.length + 1;
+    });
+    push();
+    if (out.length > 1 && out[out.length - 1].text.length < 300) { const z = out.pop(); out[out.length - 1].text += '\n' + z.text; }
+  }
+  return out.map((p) => ({ ...p, h: hash(p.text) }));
+}
+const bookKey = (fid, h) => String(fid).replace(/[^A-Za-z0-9-]/g, '').slice(0, 40) + '_' + h;
+function bookPages(docs) {
+  docs = docs.filter((d) => d.text && !d.error && !d.scanned).sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { numeric: true, sensitivity: 'base' }) || (a.id < b.id ? -1 : 1));
+  const pages = [];
+  docs.forEach((d, pi) => {
+    let sec = 0;
+    bookSplit(d.text, /\.pdf$/i.test(d.name)).forEach((p, k) => {
+      if (p.src) sec = p.src; else if (p.head && !/ \(continued\)$/.test(p.head)) sec++;
+      pages.push({ ...p, part: pi + 1, file: d.id, fname: d.name, num: `${pi + 1}.${Math.max(sec, 1)}`, key: bookKey(d.id, p.h) });
+    });
+  });
+  return { docs, pages };
+}
+async function studyBook(db, uid, code) {
+  const L = await userDocs(db, uid, ['filetext']);
+  const { results: files } = await db.prepare('SELECT id, shared, user_id = ? AS mine FROM files WHERE user_id = ? OR shared = 1').bind(uid, uid).all();
+  const ids = new Map(files.map((f) => [f.id, f]));
+  const b = bookPages(L.filetext.filter((d) => nrm(d.course) === nrm(code) && ids.has(d.id)));
+  return { ...b, files: ids };
+}
 const MCP_TOOLS = [
   { name: 'get_overview', description: "Get the student's StudyMate overview: courses (code, title, topics and which are covered), weekly timetable, upcoming deadlines (own and class-shared), number of saved questions and quiz averages per course. Call this first.", inputSchema: S({}) },
   { name: 'get_course_notes', description: "Get a course's class notes (class log), saved summaries/formulas, and the text of files the student uploaded to that course (PDFs, text files).", inputSchema: S({ course: { type: 'string', description: 'Course code, e.g. AGE 305' } }, ['course']) },
   { name: 'get_weak_spots', description: 'Get the questions the student has missed most, optionally for one course.', inputSchema: S({ course: { type: 'string' } }) },
   { name: 'add_questions', description: 'Save practice questions (flashcards, multiple choice, calculations) to a course. They appear in Practice and come back in Review until learned.', inputSchema: S({ course: { type: 'string' }, questions: Q_SCHEMA }, ['course', 'questions']) },
   { name: 'add_summary', description: "Save a summary (and optional formulas) to a course's Summaries & formulas section.", inputSchema: S({ course: { type: 'string' }, title: { type: 'string' }, summary: { type: 'string' }, formulas: { type: 'array', items: S({ name: { type: 'string' }, formula: { type: 'string' }, meaning: { type: 'string' } }, ['formula']) } }, ['course', 'title', 'summary']) },
+  { name: 'get_study_book', description: "Get a course's Study Book: all its uploaded files joined into numbered pages (page, part, section number, title, full text, whether a summary exists). Long books come in batches: pass from_page to get the next batch.", inputSchema: S({ course: { type: 'string' }, from_page: { type: 'integer', description: 'First page to return (default 1)' } }, ['course']) },
+  { name: 'add_page_notes', description: "Save a study summary and check questions for Study Book pages (by page number from get_study_book). The summary should keep every heading, definition, list item, author/year and example from the page, said briefly; use '## ' headings, '- ' points and **bold** key terms. Questions: 2-4 per page, mcq (4 options) or flash.", inputSchema: S({ course: { type: 'string' }, pages: { type: 'array', items: S({ page: { type: 'integer' }, summary: { type: 'string' }, questions: Q_SCHEMA }, ['page', 'summary']) } }, ['course', 'pages']) },
   { name: 'add_class_note', description: "Add a note to a course's class log.", inputSchema: S({ course: { type: 'string' }, topic: { type: 'string' }, notes: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD, default today' } }, ['course', 'topic']) },
   { name: 'add_topics', description: "Add topics to a course's topic checklist (skips ones already there).", inputSchema: S({ course: { type: 'string' }, topics: { type: 'array', items: { type: 'string' } } }, ['course', 'topics']) },
   { name: 'add_reminder', description: "Add a reminder (alarm) that notifies the student's phone. repeat: once (needs date), daily, weekdays, or weekly (needs days: 0=Sun … 6=Sat).", inputSchema: S({ title: { type: 'string' }, time: { type: 'string', description: 'HH:MM 24h, Nigeria time' }, repeat: { type: 'string', enum: ['once', 'daily', 'weekdays', 'weekly'] }, date: { type: 'string', description: 'YYYY-MM-DD, for once' }, days: { type: 'array', items: { type: 'integer' } }, note: { type: 'string' }, course: { type: 'string' }, ring_minutes: { type: 'integer', description: 'Keep ringing every minute for this many minutes until the student taps Done (0 = sound once). Default 10.' } }, ['title', 'time', 'repeat']) },
@@ -350,6 +399,29 @@ async function mcpCall(env, user, name, a) {
     const c = await courseByCode(db, uid, a.course);
     await putDoc(db, uid, 'mats', { courseId: c.id, title: String(a.title).slice(0, 80), summary: String(a.summary).slice(0, 4000), formulas: (a.formulas || []).filter((f) => f?.formula).slice(0, 30).map((f) => ({ name: String(f.name || ''), formula: String(f.formula), meaning: String(f.meaning || '') })) });
     return { saved: true, course: c.code };
+  }
+  if (name === 'get_study_book') {
+    const c = await courseByCode(db, uid, a.course), b = await studyBook(db, uid, c.code);
+    const { results: mine } = await db.prepare("SELECT id FROM docs WHERE user_id = ? AND list = 'booknotes' AND deleted = 0").bind(uid).all();
+    const { results: sh } = await db.prepare("SELECT id FROM shared WHERE kind = 'booksum' AND deleted = 0").all();
+    const has = new Set([...mine, ...sh].map((r) => r.id));
+    const from = Math.max(1, +a.from_page || 1), out = []; let chars = 0;
+    for (let i = from - 1; i < b.pages.length && (chars < 45000 || !out.length); i++) { const p = b.pages[i]; out.push({ page: i + 1, part: p.part, section: p.num, file: p.fname, title: p.head || (p.src ? 'Original page ' + p.src : ''), has_summary: has.has(p.key), text: p.text }); chars += p.text.length; }
+    const last = out.length ? out[out.length - 1].page : from - 1;
+    return { course: c.code, total_pages: b.pages.length, parts: b.docs.map((d, i) => `Part ${i + 1}: ${d.name}`), pages: out, next_from_page: last < b.pages.length ? last + 1 : null };
+  }
+  if (name === 'add_page_notes') {
+    const c = await courseByCode(db, uid, a.course), b = await studyBook(db, uid, c.code); let n = 0;
+    for (const it of (a.pages || []).slice(0, 40)) {
+      const p = b.pages[(+it.page || 0) - 1]; if (!p || !it.summary) continue;
+      const qs = (it.questions || []).filter((q) => q?.q && q?.a).slice(0, 6).map((q) => { let o = Array.isArray(q.options) ? q.options.map(String).slice(0, 6) : []; if (o.length && !o.includes(String(q.a))) o.push(String(q.a)); return o.length >= 2 ? { type: 'mcq', q: String(q.q), a: String(q.a), options: o } : { type: 'flash', q: String(q.q), a: String(q.a) }; });
+      const rec = { id: p.key, course: c.code, file: p.file, title: (p.head || p.fname).replace(/ \(continued\)$/, ''), sum: String(it.summary).slice(0, 12000), qs, by: 'claude' };
+      await putDoc(db, uid, 'booknotes', rec);
+      const f = b.files.get(p.file);
+      if (f && (f.shared || !f.mine)) await db.prepare('INSERT INTO shared (kind, id, user_id, username, data, updated, deleted) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT(kind, id) DO UPDATE SET data = excluded.data, updated = excluded.updated, deleted = 0, username = excluded.username').bind('booksum', p.key, uid, user.username, JSON.stringify(rec), Date.now()).run();
+      n++;
+    }
+    return { saved: n, course: c.code, note: 'Open the course in StudyMate → 📚 Study book → Summary or Both view.' };
   }
   if (name === 'add_class_note') {
     const c = await courseByCode(db, uid, a.course);
@@ -549,7 +621,7 @@ async function api(request, env, path, ctx) {
     const [, kind, id] = m;
     if (!SHARED_KINDS.has(kind)) return fail('Unknown kind');
     const cur = await db.prepare('SELECT user_id, deleted FROM shared WHERE kind = ? AND id = ?').bind(kind, id).first();
-    const mine = !cur || cur.deleted || cur.user_id === user.id || isOwner(env, user) || kind === 'courseinfo';
+    const mine = !cur || cur.deleted || cur.user_id === user.id || isOwner(env, user) || kind === 'courseinfo' || kind === 'booksum';
     if (!mine) return fail('Only the person who shared this can change it.', 403);
     if (method === 'PUT') {
       const obj = await readBody(request, 400000);

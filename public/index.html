@@ -77,7 +77,7 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 .due{display:flex;align-items:center;gap:12px}
 .due .tx{flex:1}.due small{display:block;color:var(--mute);font-size:13px}
 .due.urgent{border-color:color-mix(in srgb,var(--red) 45%,var(--line));background:var(--red2)}
-.quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.quick{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 .quick button{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:12px 4px;cursor:pointer;display:grid;justify-items:center;gap:6px;font-size:12.5px;font-weight:700;min-height:80px}
 .quick span{width:38px;height:38px;border-radius:12px;background:var(--blue2);color:var(--blue);display:grid;place-items:center;font-size:18px}
 .cprog{display:grid;grid-template-columns:110px minmax(0,1fr) 44px;gap:10px;align-items:center;padding:7px 0;cursor:pointer;background:none;border:0;width:100%;text-align:left}
@@ -187,6 +187,16 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 .rdhtml{white-space:normal}.rdhtml p{margin:0 0 .7em}.rdhtml h3{margin:1.1em 0 .5em;font-size:20px}.rdhtml hr{border:0;border-top:1px solid var(--line);margin:1.2em 0}
 .rdtext{max-width:720px;margin:auto;background:var(--card);padding:20px 18px;border-radius:12px;font-size:18px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
 .rdtools [hidden]{display:none!important}.rdtools{display:flex;gap:6px;flex-wrap:wrap;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}.rdtools .btn{flex:1 1 auto}
+#book{z-index:44}.bkprog{height:4px;background:var(--line)}.bkprog i{display:block;height:100%;width:0;background:var(--green);transition:width .3s}
+#bkViews{margin:0;border-radius:0;padding:6px 8px;background:var(--card);border-bottom:1px solid var(--line)}#bkViews[hidden],#bkNav[hidden]{display:none!important}
+.bkwrap{max-width:760px;margin:0 auto;padding:6px 6px 24px}.bkhead{padding:8px 6px 10px}.bkhead h2{margin:4px 0 6px;font-size:21px;line-height:1.3}.bknum{display:inline-block;background:var(--blue);color:#fff;border-radius:8px;padding:1px 8px;font-size:15px;vertical-align:2px;margin-right:4px}
+.bkpage{margin-bottom:12px;position:relative}.bkpage h3{color:var(--blue);font-size:19px}.bkli{padding-left:14px}.bkpn{text-align:center;color:var(--mute);font-size:13px;margin-top:10px}
+.bksum{background:color-mix(in srgb,var(--green) 10%,var(--card));border:1px solid color-mix(in srgb,var(--green) 35%,transparent);border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:16.5px;line-height:1.6}.bksum h4{margin:.8em 0 .3em;color:var(--green);font-size:16.5px}.bksum ul{margin:.2em 0 .6em;padding-left:20px}.bksum p{margin:.3em 0}
+.bkcheck{margin-bottom:12px}.bkq{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}.bkq p{margin:0 0 8px}.bkopts{display:grid;gap:6px}.bkopt{border:1px solid var(--line);background:var(--card);color:var(--ink);text-align:left;border-radius:10px;padding:10px 12px;font-size:15px;min-height:44px;cursor:pointer}.bkopt.ok{border-color:var(--green);background:color-mix(in srgb,var(--green) 14%,var(--card))}.bkopt.bad{border-color:var(--red);background:color-mix(in srgb,var(--red) 12%,var(--card))}
+.bkcheck .ok{color:var(--green)}.bkcheck .bad{color:var(--red)}.bkans{background:var(--soft);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.bkacts{margin-top:4px}.bkpart{margin:16px 6px 6px;font-size:16px}.bkrow{display:flex;gap:10px;align-items:center;width:100%;background:none;border:0;border-bottom:1px solid var(--line);padding:11px 6px;text-align:left;color:var(--ink);font-size:15px;cursor:pointer}.bkrow .n{min-width:28px;color:var(--mute);font-weight:700}.bkrow .t{flex:1}.bkrow.here{background:color-mix(in srgb,var(--blue) 9%,transparent)}
+#bkNav{display:flex;align-items:center;gap:8px}#bkNav .btn{flex:1}#bkNum{min-width:64px;text-align:center;font-weight:700}
+.bkcont{display:flex;gap:10px;align-items:center;margin-top:12px}
 .login{position:fixed;inset:0;z-index:70;background:var(--bg);overflow:auto}.login[hidden]{display:none}
 .login .in{max-width:400px;margin:auto;padding:48px 20px;text-align:center}
 </style>
@@ -221,6 +231,11 @@ main{max-width:760px;margin:auto;padding:18px 16px 130px}
 <div class="reader" id="reader" hidden><div class="rdbar"><button class="x" id="rdClose" aria-label="Close reader">←</button><b id="rdName"></b><span id="rdPage" class="small muted"></span></div>
 <div class="rdbody" id="rdBody"></div>
 <div class="rdtools" id="rdTools"><span id="rdZoom" class="chips"><button class="btn sm line" id="rdOut" aria-label="Zoom out">−</button><button class="btn sm line" id="rdIn" aria-label="Zoom in">+</button></span><button class="btn sm line" id="rdMode">Aa Text view</button><button class="btn sm" id="rdTeach">🎓 Teach me this</button><button class="btn sm ghost" id="rdAsk">🤖 Ask AI about this page</button><button class="btn sm ghost" id="rdQ">✨ Questions</button><a class="btn sm line" id="rdDl">⬇</a></div></div>
+<div class="reader" id="book" hidden><div class="rdbar"><button class="x" id="bkClose" aria-label="Close book">←</button><div style="flex:1;min-width:0"><b id="bkTitle" style="display:block"></b><span id="bkWhere" class="small muted"></span></div><button class="btn sm line" data-bktoc>☰ Contents</button></div>
+<div class="bkprog"><i id="bkBar"></i></div>
+<div class="seg" id="bkViews"><button data-bkview="notes">📄 Notes</button><button data-bkview="sum">📝 Summary</button><button data-bkview="both">↔ Both</button></div>
+<div class="rdbody" id="bkBody"></div>
+<div class="rdtools" id="bkNav"><button class="btn sm line" id="bkPrev" data-bkprev>‹ Prev</button><span id="bkNum"></span><button class="btn sm" id="bkNext" data-bknext>Next ›</button></div></div>
 <div class="login" id="login" hidden><div class="in" id="loginBox"></div></div>
 
 <script>
@@ -252,7 +267,7 @@ const MY_COURSES = ['AGE 301', 'AGE 303', 'AGE 305', 'AGE 307', 'AGE 309', 'UIL 
 const MY_CLASSES = [[1, 'AGE 305', '12:00', '14:00'], [1, 'UIL AGE 301', '13:00', '17:00', 'UIL AGE 301 & 303', 'UIL AGE 303'], [2, 'AGE 301', '10:00', '12:00'], [2, 'AGE 303', '12:00', '14:00'], [2, 'UIL AGE 305', '14:00', '16:00'], [4, 'AGE 307', '12:00', '14:00'], [4, 'AGE 309', '14:00', '16:00']];
 
 /* storage: your account on the StudyMate server, with an offline copy on this phone */
-const LISTS = ['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats', 'reminders', 'filetext'];
+const LISTS = ['courses', 'classes', 'items', 'logs', 'cards', 'plan', 'mats', 'settings', 'quizzes', 'chats', 'reminders', 'filetext', 'booknotes'];
 const D = Object.fromEntries(LISTS.map((l) => [l, {}]));
 let mode = 'loading', sample = null, sampleImages = false, aiInfo = null, lastProvider = '';
 let token = null, username = '';
@@ -322,14 +337,14 @@ async function pollChanges() {
   } catch (e) {}
 }
 /* class space: shared by everyone on this site */
-const CL = { items: {}, packs: {}, courseinfo: {}, scores: {} };
+const CL = { items: {}, packs: {}, courseinfo: {}, scores: {}, booksum: {} };
 let classSince = 0;
 try { const c = JSON.parse(localStorage.getItem('sm_class') || 'null'); if (c) Object.assign(CL, c); } catch (e) {}
 async function pullClass(full) {
   if (!token) return;
   try {
     const j = await api('class?since=' + (full ? 0 : classSince));
-    if (full) { CL.items = {}; CL.packs = {}; CL.courseinfo = {}; CL.scores = {}; }
+    if (full) { CL.items = {}; CL.packs = {}; CL.courseinfo = {}; CL.scores = {}; CL.booksum = {}; }
     for (const it of j.items) { if (!CL[it.kind]) continue; if (it.deleted) delete CL[it.kind][it.id]; else CL[it.kind][it.id] = { ...it.data, id: it.id, by: it.by, updated: it.updated }; }
     classSince = j.now;
     try { localStorage.setItem('sm_class', JSON.stringify(CL)); } catch (e) {}
@@ -512,12 +527,13 @@ function renderToday() {
     <button class="stat green" data-act="quiz"><b>${avg === null ? '–' : avg + '%'}</b><span>quiz average</span></button>
   </div>
   ${streakCard()}
+  ${bookCard()}
   ${nx ? `<div class="next" style="background:${clsColor(nx.c)}"><div><small>Next class</small><div class="big">${esc(clsName(nx.c))}</div><small>${esc(fmtTime(nx.c.start))}–${esc(fmtTime(nx.c.end))}${nx.c.venue ? ' · ' + esc(nx.c.venue) : ''}</small></div><div class="when">${nx.k === 0 ? (nx.c.start <= nowHM() ? 'Now' : 'Today') : nx.k === 1 ? 'Tomorrow' : esc(DAYS[parseD(nx.date).getDay()])}</div></div>` : ''}
   <div class="sec"><header><h2>Deadlines</h2><button class="link" data-act="addItem">+ Add</button></header>
   ${shown.length ? `<div class="list">${shown.slice(0, 5).map(itemRow).join('')}</div>${open.length > 5 ? `<button class="link" data-go="planner">See all ${open.length} deadlines →</button>` : ''}`
     : `<div class="empty"><img src="img/nothing-due.webp" alt="A relaxed student"><p>No deadlines yet. Add assignments, tests and exams so you never miss one.</p><button class="btn ghost" data-act="addItem">Add a deadline</button></div>`}</div>
   <div class="sec"><header><h2>Quick actions</h2></header><div class="quick">
-    <button data-act="quiz"><span>✓</span>Start quiz</button><button data-go="ai"><span>💬</span>Ask AI</button><button data-act="addLog"><span>✎</span>Class note</button><button data-act="flash"><span>🃏</span>Flashcards</button></div></div>
+    <button data-act="quiz"><span>✓</span>Start quiz</button><button data-go="ai"><span>💬</span>Ask AI</button><button data-act="addLog"><span>✎</span>Class note</button><button data-act="flash"><span>🃏</span>Flashcards</button><button data-act="bookpick"><span>📚</span>Study book</button></div></div>
   <div class="sec"><header><h2>Classes</h2><small>${esc(selDay === today() ? 'today' : fmtDate(selDay))}</small></header>
   <div class="strip">${days.map((d) => { const dt = parseD(d); return `<button class="day ${d === selDay ? 'on' : ''}" data-day="${d}"><small>${d === today() ? 'Today' : DAYS[dt.getDay()].slice(0, 3)}</small><b>${dt.getDate()}</b>${hasDue(d) ? '<span class="d"></span>' : ''}</button>`; }).join('')}</div>
   <div style="margin-top:10px">${cls.length ? `<div class="card list">${cls.map((c) => `<div class="cls" style="--c:${clsColor(c)}"><span class="t">${esc(fmtTime(c.start))}</span><div class="bar"><b>${esc(clsName(c))}</b> <span class="small muted">${esc(course(c.courseId)?.title || '')}</span><small>${esc(fmtTime(c.start))}–${esc(fmtTime(c.end))}${c.venue ? ' · ' + esc(c.venue) : ''}</small></div></div>`).join('')}</div>` : `<p class="muted small">No classes on ${esc(DAYS[dow])}.</p>`}</div></div>
@@ -559,6 +575,7 @@ function renderCourse(id) {
   <p style="margin:4px 0 0" class="${c.title ? '' : 'muted'}">${esc(c.title || 'No title yet. Tap Edit to add it.')}</p>${cls.length ? `<p class="small muted" style="margin:4px 0 0">${cls.map((x) => `${esc(DAYS[x.day].slice(0, 3))} ${esc(fmtTime(x.start))}–${esc(fmtTime(x.end))}`).join(' · ')}</p>` : ''}
   <div class="prog" style="margin-top:12px"><i style="width:${s.pct}%"></i></div><div class="meta"><span class="pill green">${s.pct}% of topics done</span><span class="pill">${plural(s.cards, 'question')}</span>${s.quiz !== null ? `<span class="pill">Quiz avg ${s.quiz}%</span>` : ''}</div>
   ${sample && (!c.title || !topicsOf(c).length) ? `<button class="btn sm green" style="margin-top:10px" data-autofill="${id}">✨ Fill title & topics from my files</button>` : ''}
+  ${bookReadable(c) ? (() => { const pr = bkProg(c.code); return `<button class="btn green wide" style="margin-top:12px" data-book="${id}">📚 ${pr ? `Continue study book · page ${(pr.p || 0) + 1}/${pr.n || '?'}` : 'Open study book (all files as one)'}</button>`; })() : ''}
   <div class="chips" style="margin-top:12px"><button class="btn sm" data-act="quiz" data-c="${id}">Quiz</button><button class="btn sm ghost" data-act="exam" data-c="${id}">📝 Mock exam</button><button class="btn sm ghost" data-act="flash" data-c="${id}">Flashcards</button><button class="btn sm ghost" data-teachcourse="${id}">🎓 Teach me</button><button class="btn sm ghost" data-ask="${id}">💬 Ask AI</button><button class="btn sm ghost" data-act="material" data-c="${id}">✨ Notes → questions</button></div></div>
   <div class="sec"><header><h2>Class log</h2><button class="btn sm" data-act="addLog" data-c="${id}">+ Class note</button></header>
   ${logs.length ? `<div class="list">${logs.map((l) => `<div class="log" style="--c:${cColor(c)}"><small>${esc(fmtDate(l.date))}</small><div class="row sb"><b>${esc(l.topic)}</b><span><button class="x" data-q-log="${l.id}" aria-label="Make questions from this note" title="Make questions">✨</button><button class="x" data-del-log="${l.id}" aria-label="Delete note">×</button></span></div>${l.notes ? `<p>${esc(l.notes)}</p>` : ''}</div>`).join('')}</div>` : '<p class="muted small">After each class, add what was taught and a few notes. Tap ✨ on a note later to turn it into questions.</p>'}</div>
@@ -810,15 +827,15 @@ async function officeDoc(file) {
 const canRead = (f) => /pdf|^text\//.test(f.type || '') || /\.(txt|md|csv|pdf)$/i.test(f.name || '') || isDocx(f) || isPptx(f);
 async function extractText(file, onProg) {
   if (isOldOffice(file)) throw new Error('This is an old Office format (.doc/.ppt). Open it in Word or PowerPoint and save it as .docx/.pptx or PDF, then upload again.');
-  if (isDocx(file) || isPptx(file)) return (await officeDoc(file)).text.slice(0, 120000);
-  if ((file.type || '').includes('pdf') || /\.pdf$/i.test(file.name)) return pdfText(file, onProg, 80, 120000);
-  return (await file.text()).slice(0, 120000);
+  if (isDocx(file) || isPptx(file)) return (await officeDoc(file)).text.slice(0, 300000);
+  if ((file.type || '').includes('pdf') || /\.pdf$/i.test(file.name)) return pdfText(file, onProg, 300, 300000);
+  return (await file.text()).slice(0, 300000);
 }
 async function indexFile(f, file) {
   try {
     file ||= await fetchFile(f.id);
     const text = (await extractText(file)).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-    await save('filetext', { id: f.id, name: f.name, course: f.course, text: text.slice(0, 120000), scanned: text.length < 40 });
+    await save('filetext', { id: f.id, name: f.name, course: f.course, text: text.slice(0, 300000), scanned: text.replace(/\f/g, '').trim().length < 40 });
     return true;
   } catch (e) { const msg = String(e?.message || e || 'unknown error').slice(0, 140); await save('filetext', { id: f.id, name: f.name, course: f.course, text: '', error: msg, tries: ((D.filetext[f.id]?.tries) || 0) + 1 }); toast(`Couldn't read ${f.name}: ${msg}`); return false; }
 }
@@ -889,6 +906,7 @@ async function startLesson(o, status) {
     if (!ft || ft.error) { const f = FILES.find((x) => x.id === id); status('📄 Reading ' + (f?.name || 'the file') + '…'); if (f) await indexFile(f); ft = D.filetext[id]; }
     if (!ft || ft.error || ft.scanned || !ft.text) throw new Error(ft?.scanned ? 'That file is scanned (no text). Pick another file or type a topic.' : 'I could not read that file. Pick another or type a topic.');
     srcName = ft.name; srcText = ft.text;
+  } else if (o.src === 'text') { srcName = o.srcName || 'these notes'; srcText = o.srcText || '';
   } else if (o.src === 'notes') {
     const logs = Object.values(D.logs).filter((l) => l.courseId === c.id).sort((a, b) => a.date.localeCompare(b.date));
     srcName = `${c.code} class notes`; srcText = logs.map((l) => `${l.date} — ${l.topic}\n${l.notes || ''}`).join('\n\n');
@@ -1381,7 +1399,7 @@ async function pdfText(file, onProg, maxPages = 40, maxChars = 30000) {
   await ensurePdfJs();
   const doc = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
   let out = '';
-  for (let p = 1; p <= Math.min(doc.numPages, maxPages) && out.length < maxChars; p++) { onProg && onProg(`Reading page ${p} of ${doc.numPages}…`); const tc = await (await doc.getPage(p)).getTextContent(); out += tc.items.map((i) => i.str).join(' ') + '\n'; }
+  for (let p = 1; p <= Math.min(doc.numPages, maxPages) && out.length < maxChars; p++) { onProg && onProg(`Reading page ${p} of ${doc.numPages}…`); const tc = await (await doc.getPage(p)).getTextContent(); out += (p > 1 ? '\f' : '') + tc.items.map((i) => i.str).join(' ') + '\n'; }
   return out.trim();
 }
 async function pdfImages(file, maxPages) {
@@ -1764,7 +1782,7 @@ async function renderReader(goto) {
   if (target) { await draw(target); target.scrollIntoView({ block: 'start' }); }
   RD.cur = goto || 1; $('#rdPage').textContent = `${RD.cur} / ${RD.pages}`;
 }
-addEventListener('popstate', () => { if (RD || !$('#reader').hidden) closeReader(true); });
+addEventListener('popstate', () => { if (RD || !$('#reader').hidden) closeReader(true); else if (BK || !$('#book').hidden) closeBook(true); });
 function closeReader(fromBack) { if (!fromBack && history.state?.reader) { history.back(); return; } $('#reader').hidden = true; document.body.style.overflow = ''; RD?.io?.disconnect(); RD?.vis?.disconnect(); const u = RD?.url; if (u) setTimeout(() => URL.revokeObjectURL(u), 2000); RD = null; }
 let pendingAtt = null;
 async function askAboutPage() {
@@ -1779,6 +1797,221 @@ async function askAboutPage() {
   pendingAtt = { name: label, text: text.slice(0, 20000) };
   const c = findCourse(RD.courseCode); closeReader(true);
   askAI(`Explain ${label.includes('page') ? 'this page' : 'this file'} (${label}) simply: the main points, key terms, and anything likely to come out in a test.`, c?.id || '');
+}
+
+/* shared with the server (keep in step with _worker.js) */
+function bookSplit(text, pdf) {
+  const T = String(text || '').replace(/\r/g, '');
+  const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+  const out = [];
+  if (pdf || T.includes('\f')) {
+    (T.includes('\f') ? T.split('\f') : T.split('\n')).forEach((t, i) => { t = t.trim(); if (t) out.push({ head: '', text: t, src: i + 1 }); });
+  } else {
+    const L = T.split('\n').map((l) => l.trim()).filter(Boolean);
+    const bullet = /^([•*–-]|\(?[a-z0-9]{1,4}[.)]\s)/i;
+    const small = /^(between|from|with|into|under|about|their|other|versus|within|through|towards?)$/i;
+    const isHead = (l, nx) => l.length >= 3 && l.length <= 90 && /^[A-Z]/.test(l) && !/[.,;:]$/.test(l) && !bullet.test(l) && l.split(/\s+/).length <= 12
+      && ((l === l.toUpperCase() && /[A-Z]{3}/.test(l)) || (l.split(/\s+/).every((w) => w.length < 4 || small.test(w) || !/^[a-z]/.test(w)) && (!nx || nx.length > l.length + 8 || bullet.test(nx))));
+    let cur = null, last = '';
+    const push = () => { if (cur) out.push({ head: cur.head, text: cur.lines.join('\n') }); cur = null; };
+    L.forEach((l, i) => {
+      const hd = isHead(l, L[i + 1]);
+      if (cur && cur.len >= 900 && (hd || (cur.len + l.length > 3200 && !cur.lines[cur.lines.length - 1].startsWith('## ')))) push();
+      if (!cur) cur = { head: hd ? l : last ? last + ' (continued)' : '', lines: [], len: 0 };
+      if (hd) { last = l; if (!cur.head) cur.head = l; }
+      cur.lines.push((hd ? '## ' : '') + l); cur.len += l.length + 1;
+    });
+    push();
+    if (out.length > 1 && out[out.length - 1].text.length < 300) { const z = out.pop(); out[out.length - 1].text += '\n' + z.text; }
+  }
+  return out.map((p) => ({ ...p, h: hash(p.text) }));
+}
+const bookKey = (fid, h) => String(fid).replace(/[^A-Za-z0-9-]/g, '').slice(0, 40) + '_' + h;
+function bookPages(docs) {
+  docs = docs.filter((d) => d.text && !d.error && !d.scanned).sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { numeric: true, sensitivity: 'base' }) || (a.id < b.id ? -1 : 1));
+  const pages = [];
+  docs.forEach((d, pi) => {
+    let sec = 0;
+    bookSplit(d.text, /\.pdf$/i.test(d.name)).forEach((p, k) => {
+      if (p.src) sec = p.src; else if (p.head && !/ \(continued\)$/.test(p.head)) sec++;
+      pages.push({ ...p, part: pi + 1, file: d.id, fname: d.name, num: `${pi + 1}.${Math.max(sec, 1)}`, key: bookKey(d.id, p.h) });
+    });
+  });
+  return { docs, pages };
+}
+
+/* ---------- study book: all of a course's files as one numbered book ---------- */
+let BK = null, bkSaveT = null;
+const bkInl = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+function bkMd(s) {
+  let h = '', ul = false;
+  for (const raw of String(s || '').split('\n')) {
+    const l = raw.trim(); if (!l) continue;
+    const li = l.match(/^(?:[-*•]|\d+[.)])\s+(.*)/);
+    if (li) { if (!ul) { h += '<ul>'; ul = true; } h += `<li>${bkInl(li[1])}</li>`; continue; }
+    if (ul) { h += '</ul>'; ul = false; }
+    const hd = l.match(/^#{1,4}\s+(.*)/); h += hd ? `<h4>${bkInl(hd[1])}</h4>` : `<p>${bkInl(l)}</p>`;
+  }
+  return h + (ul ? '</ul>' : '');
+}
+const bkPageHtml = (t) => String(t).split('\n').map((l) => l.startsWith('## ') ? `<h3>${esc(l.slice(3))}</h3>` : /^([•*–-]|\(?[a-z0-9]{1,4}[.)]\s)/i.test(l) ? `<p class="bkli">${esc(l)}</p>` : /:$/.test(l) && l.length < 90 ? `<p><b>${esc(l)}</b></p>` : `<p>${esc(l)}</p>`).join('');
+const bkPlain = (t) => String(t).replace(/^## /gm, '');
+const bkNote = (key) => D.booknotes[key] || CL.booksum[key] || null;
+const bkTitle = (p) => p.src && !p.head ? `Original page ${p.src}` : (p.head || p.fname).replace(/ \(continued\)$/, '');
+const bkProg = (code) => (settings().book || {})[norm(code)] || null;
+function bookOf(c) {
+  const ids = FILES.length ? new Set(FILES.map((f) => f.id)) : null;
+  return bookPages(Object.values(D.filetext).filter((d) => norm(d.course) === norm(c.code) && (!ids || ids.has(d.id))));
+}
+const bookReadable = (c) => FILES.some((f) => norm(f.course) === norm(c.code) && canRead(f)) || Object.values(D.filetext).some((d) => norm(d.course) === norm(c.code) && d.text);
+function bkSave(now) {
+  if (!BK) return;
+  const pr = { p: BK.i, key: BK.pages[BK.i]?.key, n: BK.pages.length, done: BK.prog.done, t: Date.now() };
+  const go = () => { const s = settings(); save('settings', { ...s, id: 'main', book: { ...(s.book || {}), [norm(BK.code)]: pr } }); };
+  clearTimeout(bkSaveT); if (now) go(); else bkSaveT = setTimeout(go, 1500);
+}
+async function openBook(cid, at) {
+  const c = course(cid); if (!c) return;
+  closeSheet(); track('read');
+  $('#book').hidden = false; document.body.style.overflow = 'hidden'; try { history.pushState({ book: 1 }, ''); } catch (e) {}
+  $('#bkTitle').textContent = c.code + ' Study book'; $('#bkWhere').textContent = ''; $('#bkNav').hidden = true; $('#bkViews').hidden = true;
+  const body = $('#bkBody'), st = (m) => (body.innerHTML = `<div class="empty" style="padding-top:28vh"><span class="spin"></span><p>${esc(m)}</p></div>`);
+  st('Putting your files together…');
+  try { if (!FILES.length) await loadFiles(); for (let k = 0; k < 4; k++) await ensureIndexed(cid, st); } catch (e) {}
+  const b = bookOf(c);
+  if (!b.pages.length) { body.innerHTML = `<div class="empty" style="padding-top:22vh"><p>No readable notes in ${esc(c.code)} yet.</p><p class="small muted">Upload your PDFs, Word or PowerPoint notes in the course's Files section and they will appear here as one book.</p><button class="btn" id="bkUp">Go to ${esc(c.code)} files</button></div>`; $('#bkUp').onclick = () => { closeBook(); go('course-' + cid); }; return; }
+  const prog = bkProg(c.code) || {};
+  let i = at ?? b.pages.findIndex((p) => p.key === prog.key);
+  if (i < 0) i = Math.min(prog.p || 0, b.pages.length - 1);
+  BK = { cid, code: c.code, ctitle: c.title || '', ...b, i, view: localStorage.getItem('sm_bkview') || 'notes', prog: { done: { ...(prog.done || {}) } }, qa: {}, saved: {}, toc: false };
+  $('#bkNav').hidden = false; $('#bkViews').hidden = false;
+  bkRender();
+  if (at === undefined && prog.key) toast(`Welcome back: page ${i + 1} of ${b.pages.length}`);
+}
+function closeBook(fromBack) {
+  if (!fromBack && history.state?.book) { history.back(); return; }
+  if (BK) bkSave(true);
+  $('#book').hidden = true; document.body.style.overflow = ''; BK = null; render();
+}
+function bkGo(i) {
+  if (!BK) return; const n = BK.pages.length;
+  if (i >= n) { toast(`🎉 You've reached the end of the ${BK.code} book.`); return; }
+  BK.i = Math.max(0, i); BK.toc = false; bkSave(); bkRender();
+}
+function bkRender() {
+  if (!BK) return;
+  const n = BK.pages.length, done = BK.pages.filter((p) => BK.prog.done[p.key]).length, body = $('#bkBody');
+  $('#bkBar').style.width = Math.round((done / n) * 100) + '%';
+  $$('[data-bkview]').forEach((b) => b.classList.toggle('on', !BK.toc && b.dataset.bkview === BK.view));
+  $('#bkPrev').disabled = BK.i === 0; $('#bkNext').textContent = BK.i === n - 1 ? 'Finish ✓' : 'Next ›';
+  $('#bkNum').textContent = `${BK.i + 1} / ${n}`;
+  if (BK.toc) {
+    $('#bkWhere').textContent = `${done} of ${n} pages done`;
+    body.innerHTML = `<div class="bkwrap"><div class="card"><b>Contents</b><p class="small muted" style="margin:4px 0 0">${plural(BK.docs.length, 'file')} joined into ${plural(n, 'page')}, in file-name order. ✓ = done · 📝 = has a summary.</p></div>
+      ${BK.docs.map((d, pi) => `<h3 class="bkpart">Part ${pi + 1} · ${esc(d.name.replace(/\.[a-z0-9]+$/i, ''))}</h3><div class="card list">${BK.pages.map((p, k) => p.part !== pi + 1 ? '' : `<button class="bkrow${k === BK.i ? ' here' : ''}" data-bkgo="${k}"><span class="n">${k + 1}</span><span class="t">${p.num} ${esc(bkTitle(p))}${/ \(continued\)$/.test(p.head) ? ' <small class="muted">(cont.)</small>' : ''}${k === BK.i ? ' <small class="pill">you are here</small>' : ''}</span><span>${bkNote(p.key)?.sum ? '📝' : ''}${BK.prog.done[p.key] ? '<b style="color:var(--green)">✓</b>' : ''}</span></button>`).join('')}</div>`).join('')}</div>`;
+    body.scrollTop = 0; $('.bkrow.here', body)?.scrollIntoView({ block: 'center' }); return;
+  }
+  const p = BK.pages[BK.i], note = bkNote(p.key), isDone = !!BK.prog.done[p.key], cont = / \(continued\)$/.test(p.head);
+  $('#bkWhere').textContent = `Page ${BK.i + 1} of ${n} · Part ${p.part} · ${done}/${n} done`;
+  const busy = BK.busy === p.key;
+  const sumBox = () => `<div class="bksum"><div class="row sb"><b>📝 Summary</b>${note?.sum ? `<small class="muted">${note.by === 'claude' ? 'by Claude' : 'by AI'} · check it with the page</small>` : ''}</div>${busy ? '<p><span class="spin"></span> Writing the summary and questions…</p>' : note?.sum ? bkMd(note.sum) : sample ? `<p class="small">No summary for this page yet. It keeps every definition and list point, just shorter.</p><button class="btn sm" data-bkmake>✨ Make summary + questions</button>` : '<p class="small muted">The AI isn’t available right now (the free allowance may be used up). Read the Notes view and try again later.</p>'}</div>`;
+  const qa = BK.qa[p.key] ||= {}, qs = note?.qs || [];
+  const answered = qs.filter((q, k) => qa[k] !== undefined && (q.type === 'mcq' ? true : qa[k] !== 'shown')).length;
+  const right = qs.filter((q, k) => q.type === 'mcq' ? qa[k] === q.a : qa[k] === 1).length;
+  const check = qs.length ? `<div class="card bkcheck"><div class="row sb"><b>🤖 Check yourself</b><small class="muted">${answered}/${qs.length} answered</small></div>${qs.map((q, k) => `<div class="bkq"><p><b>${k + 1}.</b> ${esc(q.q)}</p>${q.type === 'mcq'
+      ? `<div class="bkopts">${q.options.map((o, oi) => { const pick = qa[k]; const cls = pick === undefined ? '' : o === q.a ? ' ok' : o === pick ? ' bad' : ''; return `<button class="bkopt${cls}" data-bkopt="${k}|${oi}" ${pick !== undefined ? 'disabled' : ''}>${esc(o)}</button>`; }).join('')}</div>${qa[k] !== undefined ? `<p class="small ${qa[k] === q.a ? 'ok' : 'bad'}">${qa[k] === q.a ? '✓ Correct' : '✗ The answer is: ' + esc(q.a)}</p>` : ''}`
+      : qa[k] === undefined ? `<button class="btn sm line" data-bkshow="${k}">Show answer</button>` : `<div class="bkans">${esc(q.a)}</div>${qa[k] === 'shown' ? `<div class="chips"><button class="btn sm green" data-bkself="${k}|1">I got it ✓</button><button class="btn sm line" data-bkself="${k}|0">I missed it ✗</button></div>` : `<p class="small ${qa[k] ? 'ok' : 'bad'}">${qa[k] ? '✓ Got it' : '✗ Read that part again'}</p>`}`}</div>`).join('')}
+    ${answered === qs.length ? `<p><b>${right}/${qs.length} right.</b> ${right === qs.length ? 'Great, this page is done!' : 'Read the page once more, then move on.'}</p>` : ''}
+    <div class="chips"><button class="btn sm ghost" data-bksave ${BK.saved[p.key] ? 'disabled' : ''}>${BK.saved[p.key] ? '✓ Saved to Practice' : '➕ Save to Practice'}</button>${sample ? '<button class="btn sm line" data-bkmake="again">🔄 New questions</button>' : ''}</div></div>`
+    : BK.view === 'notes' && !busy ? (sample ? '<div class="card bkcheck"><b>🤖 Check yourself</b><p class="small muted" style="margin:4px 0 8px">Finished this page? Get 3 quick questions on it (a summary comes with them).</p><button class="btn sm" data-bkmake>🤖 Quiz me on this page</button></div>' : '') : '';
+  body.innerHTML = `<div class="bkwrap"><div class="bkhead"><small>Part ${p.part} · ${esc(p.fname.replace(/\.[a-z0-9]+$/i, ''))}${p.src ? ' · original page ' + p.src : ''}</small><h2><span class="bknum">${p.num}</span> ${esc(bkTitle(p))}${cont ? ' <small class="muted">(continued)</small>' : ''}</h2>${isDone ? '<span class="pill green">✓ Done</span>' : ''}</div>
+    ${BK.view !== 'notes' ? sumBox() : ''}
+    ${BK.view !== 'sum' ? `<div class="rdtext rdhtml bkpage">${bkPageHtml(p.text)}<div class="bkpn">— ${BK.i + 1} —</div></div>` : ''}
+    ${check}
+    <div class="chips bkacts"><button class="btn sm ${isDone ? 'line' : 'green'}" data-bkdone>${isDone ? '↺ Not done' : '✓ Mark page done'}</button><button class="btn sm line" data-bkread>🔊 Read aloud</button>${sample ? '<button class="btn sm ghost" data-bkteach>🎓 Teach me this page</button><button class="btn sm ghost" data-bkask>💬 Ask AI</button>' : ''}${p.src ? '<button class="btn sm line" data-bkorig>📄 See original page</button>' : ''}</div></div>`;
+  body.scrollTop = 0;
+}
+async function bkMake() {
+  if (!BK) return; const p = BK.pages[BK.i], key = p.key;
+  if (!sample) return toast('The AI isn’t available right now');
+  BK.busy = key; if (BK.view === 'notes') { BK.view = 'both'; } bkRender();
+  try {
+    const j = await sample.json(`You are helping a 300-level Agricultural Education student in Nigeria prepare to pass the exam in ${BK.code}${BK.ctitle ? ' – ' + BK.ctitle : ''}. Below is ONE page of their lecture notes.
+1) Write a STUDY SUMMARY they will read side by side with the page. Keep EVERY heading, definition, list (with all its items), named author and year, example and figure that is on the page, but say each one briefly in simple English. Do not drop points and do not add facts that are not on the page. Use "## " for headings, "- " for points and **bold** for key terms. Aim for about a third to half of the page's length.
+2) Write 3 check questions on the most exam-worthy points of THIS page: 2 multiple-choice (4 options, exactly one correct) and 1 short-answer question with a short model answer.
+Return JSON {"summary":"...","questions":[{"type":"mcq","q":"...","a":"the correct option text","options":["...","...","...","..."]},{"type":"flash","q":"...","a":"..."}]}
+
+PAGE ${BK.i + 1} (${bkTitle(p)}):
+"""
+${bkPlain(p.text).slice(0, 9000)}
+"""`);
+    const old = bkNote(key), sum = String(j?.summary || '').trim() || old?.sum || '';
+    if (!sum) throw new Error('The AI did not send a summary. Try again.');
+    await bkStore(p, { sum, qs: bkQs(j?.questions).length ? bkQs(j.questions) : old?.qs || [], by: lastProvider === 'claude' ? 'claude' : 'ai' });
+    if (BK) { BK.qa[key] = {}; BK.saved[key] = false; }
+  } catch (e) { toast(aiErr(e)); }
+  if (BK) { BK.busy = null; bkRender(); }
+}
+function bkQs(list) {
+  return (Array.isArray(list) ? list : []).filter((q) => q && q.q && q.a).slice(0, 6).map((q) => {
+    let opts = Array.isArray(q.options) ? q.options.map(String).filter(Boolean).slice(0, 6) : [];
+    if (opts.length && !opts.includes(String(q.a))) opts = [...opts.slice(0, 3), String(q.a)].sort(() => Math.random() - 0.5);
+    return opts.length >= 2 ? { type: 'mcq', q: String(q.q), a: String(q.a), options: opts } : { type: 'flash', q: String(q.q), a: String(q.a) };
+  });
+}
+async function bkStore(p, o) {
+  const rec = { id: p.key, course: BK.code, file: p.file, title: bkTitle(p), sum: String(o.sum).slice(0, 12000), qs: o.qs || [], by: o.by || 'ai' };
+  await save('booknotes', rec);
+  const f = FILES.find((x) => x.id === p.file);
+  if (f && (f.shared || !f.mine)) classPut('booksum', rec);
+}
+async function bkClick(d) {
+  if (!BK) return;
+  const p = BK.pages[BK.i], note = bkNote(p.key), qa = (BK.qa[p.key] ||= {});
+  if (d.bkview) { BK.view = d.bkview; BK.toc = false; try { localStorage.setItem('sm_bkview', d.bkview); } catch (e) {} return bkRender(); }
+  if ('bktoc' in d) { BK.toc = !BK.toc; return bkRender(); }
+  if (d.bkgo !== undefined) return bkGo(+d.bkgo);
+  if ('bkprev' in d) return bkGo(BK.i - 1);
+  if ('bknext' in d) { if (BK.i === BK.pages.length - 1) { BK.prog.done[p.key] = 1; bkSave(); } return bkGo(BK.i + 1); }
+  if ('bkmake' in d) return bkMake();
+  if (d.bkopt) { const [k, oi] = d.bkopt.split('|').map(Number), q = note.qs[k]; qa[k] = q.options[oi]; track('quiz'); bkAfterQ(p, note); return bkRender(); }
+  if (d.bkshow) { qa[+d.bkshow] = 'shown'; return bkRender(); }
+  if (d.bkself) { const [k, v] = d.bkself.split('|').map(Number); qa[k] = v; bkAfterQ(p, note); return bkRender(); }
+  if ('bkdone' in d) { if (BK.prog.done[p.key]) delete BK.prog.done[p.key]; else BK.prog.done[p.key] = 1; bkSave(); return bkRender(); }
+  if ('bksave' in d) {
+    const c = course(BK.cid); let k = 0;
+    for (const q of note?.qs || []) { await save('cards', { id: uid(), courseId: c.id, topic: bkTitle(p).slice(0, 80), type: q.type, q: q.q, a: q.a, options: q.options, box: 1, next: today(), right: 0, wrong: 0 }); k++; }
+    BK.saved[p.key] = true; toast(`${plural(k, 'question')} saved to Practice`); return bkRender();
+  }
+  if ('bkread' in d) { unlockSpeech(); return speak(BK.view === 'sum' && note?.sum ? note.sum : bkPlain(p.text)); }
+  if ('bkteach' in d) {
+    const c = course(BK.cid), src = { c: c.id, src: 'text', srcName: `${BK.code} book page ${BK.i + 1}: ${bkTitle(p)}`, srcText: bkPlain(p.text), style: 'simple', len: 'short', voice: false };
+    closeBook(true); aiTab = 'chat'; go('ai'); toast('🧠 Planning your lesson…');
+    try { await startLesson(src, () => {}); } catch (e) { toast(aiErr(e)); } return;
+  }
+  if ('bkask' in d) {
+    pendingAtt = { name: `${BK.code} book, page ${BK.i + 1}: ${bkTitle(p)}`, text: bkPlain(p.text).slice(0, 20000) };
+    const cid = BK.cid, n = BK.i + 1, t = bkTitle(p), code = BK.code; closeBook(true);
+    return askAI(`Explain page ${n} of my ${code} study book (“${t}”) simply: the main points, key terms, and what could come out in an exam.`, cid);
+  }
+  if ('bkorig' in d) { const f = p.file, s = p.src; closeBook(true); lastPage(f, s); return openReader(f); }
+}
+function bkAfterQ(p, note) {
+  const qa = BK.qa[p.key], qs = note?.qs || [];
+  const all = qs.every((q, k) => qa[k] !== undefined && qa[k] !== 'shown');
+  if (all && !BK.prog.done[p.key]) { BK.prog.done[p.key] = 1; bkSave(); }
+}
+function bookCard() {
+  const s = settings(), list = Object.entries(s.book || {}).filter(([k]) => courses().some((c) => norm(c.code) === k)).sort((a, b) => (b[1].t || 0) - (a[1].t || 0));
+  if (!list.length) return '';
+  const [k, pr] = list[0], c = courses().find((x) => norm(x.code) === k), n = pr.n || 1, dn = Object.keys(pr.done || {}).length;
+  return `<div class="card bkcont"><div style="flex:1;min-width:0"><small class="muted">📚 Continue reading</small><b style="display:block">${esc(c.code)} Study book</b><small class="muted">Page ${(pr.p || 0) + 1} of ${n} · ${Math.min(dn, n)}/${n} pages done</small><div class="prog" style="margin-top:6px"><i style="width:${Math.round((Math.min(dn, n) / n) * 100)}%"></i></div></div><button class="btn sm" data-book="${c.id}">Continue</button></div>`;
+}
+function pickBook() {
+  const cs = courses().filter(bookReadable);
+  if (!cs.length) return toast('Upload notes to a course first (Courses → a course → Files → + Upload).');
+  if (cs.length === 1) return openBook(cs[0].id);
+  openSheet(`${head('📚 Study book')}<p class="small muted">Pick a course. All its files open as one numbered book.</p><div class="list">${cs.map((c) => { const pr = bkProg(c.code); return `<button class="card row" data-book="${c.id}" style="text-align:left"><b style="color:${cColor(c)};flex:1">${esc(c.code)}${c.title ? ' <small class="muted">' + esc(c.title) + '</small>' : ''}</b><small class="muted">${pr ? `page ${(pr.p || 0) + 1}/${pr.n || '?'}` : 'start'}</small></button>`; }).join('')}</div>`);
 }
 
 /* ---------- 1. fill course title & topics from files ---------- */
@@ -2039,6 +2272,7 @@ const ACTS = {
   flash: (d) => { lib = { c: d.c || '', t: '', q: '' }; pTab = 'cards'; session = null; go('practice'); },
   pushOn: () => pushOn(), pushOff: () => pushOff(), pushTest: () => pushTest(), install: () => installApp(), changePw: () => formChangePw(), newRecovery: () => newRecoveryCode(), adminUsers: () => adminUsers(),
   mcpKey: () => mcpKey(), mcpOff: () => mcpOff(), addReminder: () => formReminder(), exam: (d) => formExam(d.c),
+  bookpick: () => pickBook(),
   setup: () => setupTimetable(), loadSample: () => loadSample(), removeSample: () => removeSample(), explainTopic: () => formExplainTopic(),
   studyPlan: () => askAI('Look at my deadlines, topics not yet covered and weak spots. What should I study today and for how long? Give me a short plan.', ''),
 };
@@ -2056,6 +2290,8 @@ document.addEventListener('click', async (e) => {
   if (d.voicekind) { try { localStorage.setItem('sm_voice', d.voicekind); } catch (e) {} TTS.natural = d.voicekind === 'natural'; return formSettings(); }
   if ('voicetest' in d) { unlockSpeech(); return speak(`Hello${settings().name ? ' ' + settings().name : ''}! This is your StudyMate teacher. Let's learn something today.`); }
   if (d.teach) return teachAct(d.teach);
+  if (d.book) return openBook(d.book);
+  if (Object.keys(d).some((k) => k.startsWith('bk'))) return bkClick(d);
   if (d.offline) return saveCourseOffline(d.offline);
   if (d.autofill) return autofillCourse(d.autofill);
   if (d.board) { const st = settings(); await save('settings', { ...st, id: 'main', board: d.board === 'on' }); if (d.board === 'on') { toast('You joined the leaderboard'); pushScore(); } else { await classDel('scores', norm(username).toLowerCase()); toast('You left the leaderboard'); } return render(true); }
@@ -2135,6 +2371,8 @@ $('#lvPause').onclick = () => { if (TTS.playing) { pauseSpeech(); live.status('P
 $('#lvMic').onclick = () => { if (aiPending) return; stopSpeech(); live.stopRec(); $('#lvPause').textContent = '⏸ Pause'; setTimeout(() => live.listenNow(), 250); };
 $('#lvNext').onclick = () => { if (aiPending) return; stopSpeech(); live.stopRec(); live.status('Thinking…', 'think'); teachAct('next'); };
 $('#rdClose').onclick = closeReader;
+$('#bkClose').onclick = () => closeBook();
+{ let sx = 0, sy = 0; const bb = $('#bkBody'); bb.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true }); bb.addEventListener('touchend', (e) => { if (!BK || BK.toc || getSelection().toString()) return; const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; if (Math.abs(dx) > 80 && Math.abs(dy) < 50) bkGo(BK.i + (dx < 0 ? 1 : -1)); }, { passive: true }); }
 $('#rdIn').onclick = () => { if (!RD?.pdf) return; RD.zoom = Math.min(3, RD.zoom + 0.25); renderReader(RD.cur); };
 $('#rdOut').onclick = () => { if (!RD?.pdf) return; RD.zoom = Math.max(0.5, RD.zoom - 0.25); renderReader(RD.cur); };
 $('#rdMode').onclick = () => { if (!RD?.pdf) return; RD.mode = RD.mode === 'page' ? 'text' : 'page'; renderReader(RD.cur); };
@@ -2142,7 +2380,7 @@ $('#rdAsk').onclick = askAboutPage;
 $('#rdTeach').onclick = () => { if (!RD) return; const c = findCourse(RD.courseCode); teachPre = { c: c?.id || aiCourse, src: 'file:' + RD.id }; closeReader(true); aiTab = 'teach'; go('ai'); };
 $('#rdQ').onclick = () => { if (!RD) return; const id = RD.id; closeReader(true); questionsFromFile(id); };
 $('#rdDl').onclick = (e) => { if (!RD) return e.preventDefault(); e.currentTarget.href = RD.url; e.currentTarget.download = RD.name; };
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && RD) closeReader(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && RD) closeReader(); else if (e.key === 'Escape' && BK) closeBook(); else if (BK && !BK.toc && e.key === 'ArrowRight') bkGo(BK.i + 1); else if (BK && !BK.toc && e.key === 'ArrowLeft') bkGo(BK.i - 1); });
 $('#gear').onclick = formSettings;
 $('#scrim').onclick = closeSheet;
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
